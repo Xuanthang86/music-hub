@@ -1,0 +1,12 @@
+{
+  "name": "music-hub",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node server.ts",
+    "build": "tsc --noEmit",
+    "start": "node server.ts",
+    "lint": "tsc --noEmit"
+  }
+}
