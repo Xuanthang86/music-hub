@@ -54,7 +54,7 @@ async function ensureOfficialYouTubeCatalog(db: D1Database): Promise<void> {
     ];
     for (const item of fixes) {
       await db.prepare("UPDATE songs SET title=?,artist=?,search=?,attribution=?,description=? WHERE youtube_id=?")
-        .bind(item.title,item.artist,item.title+" "+item.artist,"Video được nhúng từ kênh: "+item.channel+". Nội dung được phát bằng trình phát YouTube chính thức.","Video âm nhạc được phát trực tiếp từ YouTube; Music Hub không tải xuống hoặc lưu trữ bản ghi.",item.id).run();
+        .bind(item.title,item.artist,fold(item.title+" "+item.artist),"Video được nhúng từ kênh: "+item.channel+". Nội dung được phát bằng trình phát YouTube chính thức.","Video âm nhạc được phát trực tiếp từ YouTube; Music Hub không tải xuống hoặc lưu trữ bản ghi.",item.id).run();
     }
     const artistFixes = [
       ["Sơn Tùng M-TP","son-tung-mtp",1],["Hoàng Thùy Linh","hoang-thuy-linh",2],
