@@ -13,6 +13,7 @@ import {
   safeExternalUrl,
   slugify,
 } from "../lib/helpers.ts";
+import { runCatalogIngestion } from "../lib/catalog-ingestion.ts";
 
 const ALLOWED_RIGHTS = new Set(["pending", "verified", "rejected"]);
 const ALLOWED_AI = new Set([
@@ -567,6 +568,136 @@ export async function handleAdminRoutes(
     } catch {
       return fail("Tên thể loại đã tồn tại", 409);
     }
+  }
+
+  // CONTINUOUS CATALOG INGESTION
+  if (sub === "ingestion/feeds" && method === "GET") {
+    const rows = await db.prepare(
+      `SELECT f.*,src.name AS source_name,
+        (SELECT COUNT(*) FROM catalog_candidates c WHERE c.feed_id=f.id AND c.status='pending_review') AS pending_count
+       FROM source_feeds f JOIN sources src ON src.id=f.source_id ORDER BY f.id DESC`
+    ).all();
+    return json({ items: rows.results });
+  }
+
+  if (sub === "ingestion/feeds" && method === "POST") {
+    const b = await parseJsonBody<{source_id?:number;channel_name?:string;channel_id?:string;genre?:string;enabled?:boolean}>(req);
+    if (!b) return fail("Dữ liệu không hợp lệ");
+    const sourceId = Number(b.source_id) || 0;
+    const channelName = String(b.channel_name ?? "").trim().slice(0,120);
+    const channelId = String(b.channel_id ?? "").trim();
+    const genre = String(b.genre ?? "Nhạc Việt Nam").trim().slice(0,80) || "Nhạc Việt Nam";
+    if (!sourceId || !channelName || !/^[A-Za-z0-9_-]{10,40}$/.test(channelId)) {
+      return fail("Cần chọn nguồn, tên kênh và Channel ID YouTube hợp lệ");
+    }
+    const source = await db.prepare("SELECT id FROM sources WHERE id=?").bind(sourceId).first();
+    if (!source) return fail("Nguồn nhạc không tồn tại",404);
+    const feedUrl = "https://www.youtube.com/feeds/videos.xml?channel_id=" + channelId;
+    try {
+      const result = await db.prepare(
+        "INSERT INTO source_feeds(source_id,channel_name,channel_id,feed_url,genre,enabled) VALUES(?,?,?,?,?,?)"
+      ).bind(sourceId,channelName,channelId,feedUrl,genre,b.enabled ? 1 : 0).run();
+      await logAudit(db,me,"ingestion.feed.create","source_feed",result.meta.last_row_id,"Thêm kênh theo dõi: "+channelName);
+      return json({ok:true,id:result.meta.last_row_id,feed_url:feedUrl},201);
+    } catch {
+      return fail("Kênh này đã được đăng ký hoặc dữ liệu bị trùng",409);
+    }
+  }
+
+  const feedMatch = sub.match(/^ingestion\/feeds\/(\d+)$/);
+  if (feedMatch && method === "PATCH") {
+    const id = Number(feedMatch[1]);
+    const b = await parseJsonBody<{enabled?:boolean;genre?:string}>(req);
+    if (!b) return fail("Dữ liệu không hợp lệ");
+    const existing = await db.prepare("SELECT id FROM source_feeds WHERE id=?").bind(id).first();
+    if (!existing) return fail("Không tìm thấy kênh theo dõi",404);
+    if (typeof b.enabled === "boolean") {
+      await db.prepare("UPDATE source_feeds SET enabled=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(b.enabled ? 1 : 0,id).run();
+    }
+    if (typeof b.genre === "string") {
+      await db.prepare("UPDATE source_feeds SET genre=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(b.genre.trim().slice(0,80) || "Nhạc Việt Nam",id).run();
+    }
+    await logAudit(db,me,"ingestion.feed.update","source_feed",id,"Cập nhật kênh theo dõi #"+id);
+    return json({ok:true});
+  }
+
+  if (sub === "ingestion/candidates" && method === "GET") {
+    const status = String(url.searchParams.get("status") ?? "pending_review");
+    const allowed = ["pending_review","imported","rejected","all"];
+    const filter = allowed.includes(status) && status !== "all" ? "WHERE c.status=?" : "";
+    const rows = await db.prepare(
+      `SELECT c.*,src.name AS source_name FROM catalog_candidates c
+       JOIN sources src ON src.id=c.source_id ${filter}
+       ORDER BY c.discovered_at DESC LIMIT 200`
+    ).bind(...(filter ? [status] : [])).all();
+    const counts = await db.prepare(
+      "SELECT status,COUNT(*) AS count FROM catalog_candidates GROUP BY status"
+    ).all();
+    return json({items:rows.results,counts:counts.results});
+  }
+
+  const candidateMatch = sub.match(/^ingestion\/candidates\/(\d+)$/);
+  if (candidateMatch && method === "POST") {
+    const id = Number(candidateMatch[1]);
+    const b = await parseJsonBody<{action?:string;genre?:string}>(req);
+    if (!b) return fail("Dữ liệu không hợp lệ");
+    const candidate = await db.prepare(
+      "SELECT * FROM catalog_candidates WHERE id=?"
+    ).bind(id).first<{
+      id:number;external_id:string;source_id:number;title:string;artist:string;
+      channel_name:string;genre:string;source_url:string;status:string;
+    }>();
+    if (!candidate) return fail("Không tìm thấy bài hát được phát hiện",404);
+    if (candidate.status !== "pending_review") return fail("Bài hát này đã được xử lý",409);
+
+    if (b.action === "reject") {
+      await db.prepare("UPDATE catalog_candidates SET status='rejected',reviewed_at=CURRENT_TIMESTAMP WHERE id=?").bind(id).run();
+      await logAudit(db,me,"ingestion.candidate.reject","catalog_candidate",id,"Từ chối ứng viên: "+candidate.title);
+      return json({ok:true,status:"rejected"});
+    }
+    if (b.action !== "import") return fail("Thao tác không hợp lệ");
+
+    const youtubeId = candidate.external_id;
+    if (!/^[A-Za-z0-9_-]{11}$/.test(youtubeId) || candidate.source_url !== "https://www.youtube.com/watch?v="+youtubeId) {
+      return fail("Liên kết ứng viên không hợp lệ");
+    }
+    const genre = String(b.genre ?? candidate.genre ?? "Nhạc Việt Nam").trim().slice(0,80) || "Nhạc Việt Nam";
+    await ensureGenre(db,genre);
+    const artistId = await ensureArtistId(db,candidate.artist || candidate.channel_name);
+    const existingSong = await db.prepare("SELECT id FROM songs WHERE youtube_id=?").bind(youtubeId).first<{id:number}>();
+    let songId = existingSong?.id ?? 0;
+    if (!songId) {
+      const inserted = await db.prepare(
+        `INSERT OR IGNORE INTO songs
+         (title,artist,search,genre,source_url,license,license_url,attribution,ai_declaration,
+          r2_key,checksum,mime,size,rights_status,ai_status,published,artist_id,source_id,duration,
+          description,cover_key,play_count,source_type,youtube_id)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      ).bind(
+        candidate.title,candidate.artist || candidate.channel_name,
+        fold(candidate.title+" "+(candidate.artist || candidate.channel_name)+" "+genre),genre,
+        candidate.source_url,"YouTube Embed — chờ xác minh quyền","https://www.youtube.com/t/terms",
+        "Nguồn phát hiện từ kênh "+candidate.channel_name+"; cần xác minh quyền trước khi xuất bản.",
+        "Ứng viên được phát hiện tự động; trạng thái AI và quyền sử dụng chưa được xác minh.",
+        "yt_"+youtubeId,"yt_"+youtubeId,"video/youtube",0,"pending","needs_review",0,
+        artistId,candidate.source_id,0,"Ứng viên từ feed công khai; chưa xuất bản cho đến khi quản trị viên xác minh quyền.",
+        "",0,"youtube",youtubeId
+      ).run();
+      const saved = await db.prepare("SELECT id FROM songs WHERE youtube_id=?").bind(youtubeId).first<{id:number}>();
+      songId = saved?.id ?? inserted.meta.last_row_id;
+    }
+    if (!songId) return fail("Không thể tạo bản ghi bài hát",500);
+    await db.prepare(
+      "UPDATE catalog_candidates SET status='imported',song_id=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=?"
+    ).bind(songId,id).run();
+    await logAudit(db,me,"ingestion.candidate.import","song",songId,"Nhập ứng viên chờ duyệt: "+candidate.title);
+    return json({ok:true,song_id:songId,status:"pending_review"},201);
+  }
+
+  if (sub === "ingestion/run" && method === "POST") {
+    const result = await runCatalogIngestion(db);
+    await logAudit(db,me,"ingestion.run","catalog","",`Đồng bộ thủ công: ${result.feeds_checked} nguồn, ${result.candidates_added} ứng viên mới, ${result.errors} lỗi`);
+    return json({ok:true,...result});
   }
 
   // SOURCES CRUD
