@@ -969,6 +969,66 @@ export async function handleAdminRoutes(
     return json({ ok: true, updated: updatedKeys });
   }
 
+  // SITE LOGO UPLOAD / RESET (auto background removal runs client-side, server strictly validates PNG magic bytes)
+  if (sub === "logo" && method === "POST") {
+    if (!env.R2) return fail("Kho lưu trữ tệp chưa sẵn sàng", 500);
+    const ct = req.headers.get("Content-Type") || "";
+    if (!ct.includes("multipart/form-data")) return fail("Dữ liệu tải lên không hợp lệ");
+    const form = await req.formData();
+    const file = form.get("logo");
+    if (!(file instanceof File)) return fail("Vui lòng chọn tệp logo PNG");
+    if (file.type && file.type !== "image/png") return fail("Logo đã tách nền phải ở định dạng PNG");
+    if (file.size < 100 || file.size > 2 * 1024 * 1024) {
+      return fail("Dung lượng logo phải từ 100 byte đến 2 MB");
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const isPng =
+      bytes.length >= 8 &&
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47 &&
+      bytes[4] === 0x0d &&
+      bytes[5] === 0x0a &&
+      bytes[6] === 0x1a &&
+      bytes[7] === 0x0a;
+    if (!isPng) return fail("Tệp logo không phải ảnh PNG hợp lệ");
+
+    const prevKey = (await getSetting(db, "site_logo_key", "")).trim();
+    const version = String(Date.now());
+    const newKey = `site_logo_${version}`;
+    await env.R2.put(newKey, bytes);
+
+    await db
+      .prepare(
+        "INSERT INTO settings(key,value,description,updated_by,updated_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_by=excluded.updated_by, updated_at=CURRENT_TIMESTAMP"
+      )
+      .bind("site_logo_key", newKey, "Khóa lưu trữ logo nền tảng đã tách nền", me.id)
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO settings(key,value,description,updated_by,updated_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_by=excluded.updated_by, updated_at=CURRENT_TIMESTAMP"
+      )
+      .bind("site_logo_updated_at", version, "Phiên bản cập nhật logo nền tảng", me.id)
+      .run();
+
+    if (prevKey && prevKey !== newKey && /^site_logo_[0-9]+$/.test(prevKey)) {
+      await env.R2.delete(prevKey).catch(() => {});
+    }
+    await logAudit(db, me, "settings.logo.update", "settings", "logo", "Cập nhật logo nền tảng (tự tách nền)");
+    return json({ ok: true, logo_url: `/api/logo?v=${version}`, is_custom_logo: true });
+  }
+
+  if (sub === "logo" && method === "DELETE") {
+    const prevKey = (await getSetting(db, "site_logo_key", "")).trim();
+    if (prevKey && /^site_logo_[0-9]+$/.test(prevKey) && env.R2) {
+      await env.R2.delete(prevKey).catch(() => {});
+    }
+    await db.prepare("DELETE FROM settings WHERE key IN ('site_logo_key', 'site_logo_updated_at')").run();
+    await logAudit(db, me, "settings.logo.reset", "settings", "logo", "Khôi phục logo mặc định Music Hub");
+    return json({ ok: true, logo_url: "/assets/logo-music-hub.png?v=39", is_custom_logo: false });
+  }
+
   // AUDIT LOGS
   if (sub === "audit" && method === "GET") {
     const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();

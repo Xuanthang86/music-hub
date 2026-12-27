@@ -5,6 +5,7 @@ import {
   fail,
   fold,
   getAllSettings,
+  getSetting,
   isHttpsUrl,
   json,
   mimeFromImageKey,
@@ -385,11 +386,38 @@ export async function handlePublicRoutes(
   const db = env.DB;
   await ensureMusicCatalogSchema(db);
 
+  if (path === "logo" && method === "GET") {
+    const key = (await getSetting(db, "site_logo_key", "")).trim();
+    if (!key || !/^site_logo_[0-9]+$/.test(key) || !env.R2) {
+      return new Response(null, {
+        status: 302,
+        headers: { Location: "/assets/logo-music-hub.png?v=39", "Cache-Control": "no-cache" },
+      });
+    }
+    const obj = await env.R2.get(key);
+    if (!obj) {
+      return new Response(null, {
+        status: 302,
+        headers: { Location: "/assets/logo-music-hub.png?v=39", "Cache-Control": "no-cache" },
+      });
+    }
+    return new Response(new Uint8Array(obj.body).slice().buffer as ArrayBuffer, {
+      status: 200,
+      headers: {
+        "Content-Type": "image/png",
+        "Cache-Control": "public, max-age=31536000, immutable",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  }
+
   if (path === "config" && method === "GET") {
     const s = await getAllSettings(db);
     const adminCount = await db
       .prepare("SELECT COUNT(*) AS n FROM users WHERE role='admin'")
       .first<number>("n");
+    const hasCustomLogo = Boolean(s.site_logo_key && /^site_logo_[0-9]+$/.test(s.site_logo_key));
+    const logoVersion = encodeURIComponent(s.site_logo_updated_at || "1");
     return json({
       site_name: s.site_name || "Music Hub",
       site_tagline: s.site_tagline || "Nghe nhạc trực tuyến, không quảng cáo",
@@ -404,6 +432,8 @@ export async function handlePublicRoutes(
       footer_text:
         s.footer_text ||
         "Music Hub - Không gian nghe nhạc trực tuyến dành cho mọi thiết bị.",
+      logo_url: hasCustomLogo ? `/api/logo?v=${logoVersion}` : "/assets/logo-music-hub.png?v=39",
+      is_custom_logo: hasCustomLogo,
       has_admin: (adminCount ?? 0) > 0,
     });
   }
@@ -487,25 +517,13 @@ export async function handlePublicRoutes(
     const popularPool = shuffleItems(
       [...allSongs].sort((a, b) => Number(b.play_count || 0) - Number(a.play_count || 0)).slice(0, 18)
     );
-    const mixedFeed: Record<string, unknown>[] = [];
-    const seen = new Set<number>();
-    const pushUnique = (item: Record<string, unknown> | undefined) => {
-      if (!item) return;
-      const id = Number(item.id);
-      if (seen.has(id)) return;
-      seen.add(id);
-      mixedFeed.push(item);
-    };
-
-    // Dynamically interleave fresh releases, compilations, and shuffled catalog so positions vary every visit
-    const topBand = shuffleItems([...newestPool.slice(0, 5), ...compilationPool.slice(0, 3)]);
-    for (const s of topBand) pushUnique(s);
-    for (const s of shuffleItems(allSongs)) pushUnique(s);
+    // Shuffle the entire published catalog uniformly so songs never appear clustered by category
+    const mixedFeed = shuffleItems(allSongs);
 
     return json(
       {
         stats: stats ?? { songs: 0, artists: 0, albums: 0, playlists: 0, plays: 0 },
-        recent_songs: mixedFeed.slice(0, 32),
+        recent_songs: mixedFeed,
         new_songs: newestPool,
         compilations: compilationPool,
         top_songs: popularPool.slice(0, 24),

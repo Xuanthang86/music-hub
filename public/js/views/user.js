@@ -668,10 +668,21 @@ export async function renderAccount(container, app) {
       h(
         "div",
         { class: "account-grid" },
-        h("div", { class: "surface-card" }, h("h3", { style: "font-size:16px;margin-bottom:14px", text: "Hồ sơ cá nhân" }), profileForm),
-        h("div", { class: "surface-card" }, h("h3", { style: "font-size:16px;margin-bottom:14px", text: "Đổi mật khẩu" }), pwForm)
+        h("div", { class: "surface-card", id: "account-profile-card" }, h("h3", { style: "font-size:16px;margin-bottom:14px", text: "Hồ sơ cá nhân" }), profileForm),
+        h("div", { class: "surface-card", id: "account-password-card" }, h("h3", { style: "font-size:16px;margin-bottom:14px", text: "Đổi mật khẩu" }), pwForm)
       ),
       claimSection,
     ].filter(Boolean)
   );
+
+  const sec = new URLSearchParams(location.search).get("section");
+  if (sec === "password") {
+    requestAnimationFrame(() => {
+      document.getElementById("account-password-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+  } else if (sec === "profile") {
+    requestAnimationFrame(() => {
+      document.getElementById("account-profile-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+  }
 }

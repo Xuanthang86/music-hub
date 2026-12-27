@@ -43,6 +43,12 @@ export function rememberSearch(query, thumb = "") {
   writeHistory(list);
 }
 
+function removeHistoryItem(query) {
+  const target = String(query || "").trim().toLowerCase();
+  if (!target) return;
+  writeHistory(readHistory().filter((item) => item.q.toLowerCase() !== target));
+}
+
 let catalogCache = null;
 
 async function ensureCatalogCache() {
@@ -140,18 +146,88 @@ export function openSearchOverlay(app, initialQuery = "") {
     location.hash = "#/explore?q=" + encodeURIComponent(clean);
   };
 
-  const renderHistoryRow = ({ q, thumb, isHistory = true, sub = "", song = null, list = null, idx = 0 }) => {
+  let selectMode = false;
+  const selectedKeys = new Set();
+
+  const renderHistoryRow = ({ q, thumb, isHistory = true, canDelete = false, sub = "", song = null, list = null, idx = 0 }) => {
     const resolvedThumb = thumb || findMatchingThumb(q, catalogCache || []);
+    const key = String(q || "").toLowerCase();
+    const isSelected = selectMode && canDelete && selectedKeys.has(key);
+
+    const toggleSelect = () => {
+      if (selectedKeys.has(key)) selectedKeys.delete(key);
+      else selectedKeys.add(key);
+      drawDefaultList();
+    };
+
+    const leading =
+      selectMode && canDelete
+        ? h("input", {
+            class: "search-suggest-check",
+            type: "checkbox",
+            checked: isSelected,
+            "aria-label": `Chọn "${q}"`,
+            onChange: toggleSelect,
+          })
+        : h("span", { class: "search-suggest-icon", "aria-hidden": "true" }, icon(isHistory ? "clock" : "search"));
+
+    const trailingActions = [];
+    if (canDelete && !selectMode) {
+      trailingActions.push(
+        h(
+          "button",
+          {
+            class: "search-suggest-del",
+            type: "button",
+            "aria-label": `Xóa "${q}" khỏi lịch sử`,
+            title: "Xóa khỏi lịch sử",
+            onClick: (e) => {
+              e.stopPropagation();
+              removeHistoryItem(q);
+              selectedKeys.delete(key);
+              drawDefaultList();
+              toast("Đã xóa mục khỏi lịch sử tìm kiếm");
+            },
+          },
+          icon("close")
+        )
+      );
+    }
+    if (!selectMode) {
+      trailingActions.push(
+        h(
+          "button",
+          {
+            class: "search-suggest-fill",
+            type: "button",
+            "aria-label": `Điền "${q}" vào ô tìm kiếm`,
+            title: "Điền vào ô tìm kiếm",
+            onClick: () => {
+              input.value = q;
+              clearBtn.hidden = false;
+              input.focus();
+              runLiveSearch(q);
+            },
+          },
+          icon("arrowUpLeft")
+        )
+      );
+    }
+
     return h(
       "div",
-      { class: "search-suggest-row" },
-      h("span", { class: "search-suggest-icon", "aria-hidden": "true" }, icon(isHistory ? "clock" : "search")),
+      { class: `search-suggest-row ${isSelected ? "is-selected" : ""}` },
+      leading,
       h(
         "button",
         {
           class: "search-suggest-main",
           type: "button",
           onClick: () => {
+            if (selectMode && canDelete) {
+              toggleSelect();
+              return;
+            }
             if (song && list) {
               rememberSearch(song.title, resolvedThumb);
               closeSearchOverlay();
@@ -172,6 +248,10 @@ export function openSearchOverlay(app, initialQuery = "") {
               type: "button",
               "aria-label": `Chọn ${q}`,
               onClick: () => {
+                if (selectMode && canDelete) {
+                  toggleSelect();
+                  return;
+                }
                 if (song && list) {
                   rememberSearch(song.title, resolvedThumb);
                   closeSearchOverlay();
@@ -184,22 +264,7 @@ export function openSearchOverlay(app, initialQuery = "") {
             safeImg(resolvedThumb, q)
           )
         : h("span"),
-      h(
-        "button",
-        {
-          class: "search-suggest-fill",
-          type: "button",
-          "aria-label": `Điền "${q}" vào ô tìm kiếm`,
-          title: "Điền vào ô tìm kiếm",
-          onClick: () => {
-            input.value = q;
-            clearBtn.hidden = false;
-            input.focus();
-            runLiveSearch(q);
-          },
-        },
-        icon("arrowUpLeft")
-      )
+      h("div", { class: "search-suggest-actions" }, ...trailingActions)
     );
   };
 
@@ -208,28 +273,86 @@ export function openSearchOverlay(app, initialQuery = "") {
     const cached = await ensureCatalogCache();
     if (input.value.trim()) return;
 
+    // Clean up any stale selected keys
+    const liveKeys = new Set(history.map((item) => item.q.toLowerCase()));
+    for (const k of [...selectedKeys]) {
+      if (!liveKeys.has(k)) selectedKeys.delete(k);
+    }
+    if (!history.length) selectMode = false;
+
     const nodes = [];
     if (history.length) {
+      const metaActions = selectMode
+        ? h(
+            "div",
+            { class: "search-suggest-meta-actions" },
+            h("button", {
+              class: "search-suggest-clear-all is-danger",
+              type: "button",
+              disabled: selectedKeys.size === 0,
+              text: selectedKeys.size ? `Xóa đã chọn (${selectedKeys.size})` : "Xóa đã chọn",
+              onClick: () => {
+                if (!selectedKeys.size) return;
+                const remaining = history.filter((item) => !selectedKeys.has(item.q.toLowerCase()));
+                const count = selectedKeys.size;
+                writeHistory(remaining);
+                selectedKeys.clear();
+                selectMode = false;
+                drawDefaultList();
+                toast(`Đã xóa ${count} mục tìm kiếm`, "ok");
+              },
+            }),
+            h("button", {
+              class: "search-suggest-clear-all is-muted",
+              type: "button",
+              text: "Hủy",
+              onClick: () => {
+                selectedKeys.clear();
+                selectMode = false;
+                drawDefaultList();
+              },
+            })
+          )
+        : h(
+            "div",
+            { class: "search-suggest-meta-actions" },
+            h("button", {
+              class: "search-suggest-clear-all is-muted",
+              type: "button",
+              text: "Chọn xóa",
+              onClick: () => {
+                selectMode = true;
+                selectedKeys.clear();
+                drawDefaultList();
+              },
+            }),
+            h("button", {
+              class: "search-suggest-clear-all",
+              type: "button",
+              text: "Xóa tất cả",
+              onClick: () => {
+                writeHistory([]);
+                selectedKeys.clear();
+                selectMode = false;
+                drawDefaultList();
+                toast("Đã xóa toàn bộ lịch sử tìm kiếm", "ok");
+              },
+            })
+          );
+
       nodes.push(
         h(
           "div",
           { class: "search-suggest-meta" },
-          h("span", { text: "Tìm kiếm gần đây" }),
-          h("button", {
-            class: "search-suggest-clear-all",
-            type: "button",
-            text: "Xóa lịch sử",
-            onClick: () => {
-              writeHistory([]);
-              drawDefaultList();
-            },
-          })
+          h("span", { text: selectMode ? `Đã chọn ${selectedKeys.size} mục` : "Tìm kiếm gần đây" }),
+          metaActions
         ),
         ...history.map((item) =>
           renderHistoryRow({
             q: item.q,
             thumb: item.thumb || findMatchingThumb(item.q, cached),
             isHistory: true,
+            canDelete: true,
           })
         )
       );
@@ -241,6 +364,7 @@ export function openSearchOverlay(app, initialQuery = "") {
             q,
             thumb: findMatchingThumb(q, cached),
             isHistory: true,
+            canDelete: false,
           })
         )
       );

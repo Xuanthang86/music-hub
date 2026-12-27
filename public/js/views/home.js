@@ -218,27 +218,10 @@ export async function renderHome(container, app) {
   const {
     stats = {},
     recent_songs = [],
-    new_songs = [],
-    compilations = [],
-    top_songs = [],
     albums = [],
-    genres = [],
     playlists = [],
   } = data || {};
-  let activeFeed = "all";
-  let currentAll = [...recent_songs];
-  let currentNew = [...new_songs];
-  let currentComp = [...compilations];
-  let currentPop = [...top_songs];
-
-  const shuffleLocal = (arr) => {
-    const out = [...arr];
-    for (let i = out.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [out[i], out[j]] = [out[j], out[i]];
-    }
-    return out;
-  };
+  const feedList = [...recent_songs];
 
   const isCompilation = (song) =>
     song?.genre === "Nhạc tổng hợp" || String(song?.genre_tags || "").includes("Nhạc tổng hợp");
@@ -268,8 +251,7 @@ export async function renderHome(container, app) {
       "div",
       { class: "youtube-home-copy" },
       h("div", { class: "youtube-eyebrow", text: "MUSIC HUB · ÂM NHẠC VIỆT" }),
-      h("h1", { class: "youtube-home-title", text: "Khám phá âm nhạc Việt Nam" }),
-      h("p", { class: "youtube-home-desc", text: "Ca khúc mới, bài đơn và các video liên khúc tổng hợp — vị trí hiển thị thay đổi liên tục mỗi lần truy cập." })
+      h("h1", { class: "youtube-home-title", text: "Khám phá âm nhạc Việt Nam" })
     ),
     h(
       "div",
@@ -295,105 +277,186 @@ export async function renderHome(container, app) {
   );
 
   const feedBody = h("div");
-  const drawFeed = () => {
-    const list =
-      activeFeed === "popular"
-        ? currentPop
-        : activeFeed === "compilations"
-        ? currentComp
-        : activeFeed === "new"
-        ? currentNew
-        : currentAll;
-    if (!list.length) {
-      feedBody.replaceChildren(
-        emptyState(
-          "Thư viện đang chờ những bản nhạc đầu tiên",
-          app.me?.role === "admin"
-            ? "Bạn đang đăng nhập với quyền quản trị. Hãy thêm video từ kênh nghệ sĩ hoặc đơn vị phát hành chính thức."
-            : "Quản trị viên chưa xuất bản bài hát nào. Hãy quay lại sau.",
-          app.me?.role === "admin"
-            ? h("a", { class: "btn btn-primary btn-sm", href: "#/admin/songs", text: "Mở quản lý nhạc" })
-            : h("a", { class: "btn btn-sm", href: "#/account", text: "Đi đến Tài khoản" })
+  if (!feedList.length) {
+    feedBody.replaceChildren(
+      emptyState(
+        "Thư viện đang chờ những bản nhạc đầu tiên",
+        app.me?.role === "admin"
+          ? "Bạn đang đăng nhập với quyền quản trị. Hãy thêm video từ kênh nghệ sĩ hoặc đơn vị phát hành chính thức."
+          : "Quản trị viên chưa xuất bản bài hát nào. Hãy quay lại sau.",
+        app.me?.role === "admin"
+          ? h("a", { class: "btn btn-primary btn-sm", href: "#/admin/songs", text: "Mở quản lý nhạc" })
+          : h("a", { class: "btn btn-sm", href: "#/account", text: "Đi đến Tài khoản" })
+      )
+    );
+  } else {
+    const formatCompactPlays = (n) => {
+      const num = Number(n || 0);
+      if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(num >= 10_000_000 ? 0 : 1).replace(/\.0$/, "")} Tr`;
+      if (num >= 1_000) return `${Math.round(num / 1_000)} N`;
+      return String(num);
+    };
+
+    const formatRelativeVi = (dateStr) => {
+      if (!dateStr) return "";
+      const iso = String(dateStr).includes("T") ? String(dateStr) : String(dateStr).replace(" ", "T") + "Z";
+      const ts = Date.parse(iso);
+      if (!Number.isFinite(ts)) return "";
+      const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+      if (diffSec < 3600) return "Mới đăng";
+      const hours = Math.floor(diffSec / 3600);
+      if (hours < 24) return `${hours} giờ trước`;
+      const days = Math.floor(hours / 24);
+      if (days < 7) return `${days} ngày trước`;
+      const weeks = Math.floor(days / 7);
+      if (days < 30) return `${weeks} tuần trước`;
+      const months = Math.floor(days / 30);
+      if (months < 12) return `${months} tháng trước`;
+      return `${Math.floor(months / 12)} năm trước`;
+    };
+
+    const openCardMenu = (song, index) => {
+      const root = document.getElementById("sheet-root");
+      const close = () => {
+        root.hidden = true;
+        root.replaceChildren();
+      };
+      const isFav = app.favoriteIds.has(song.id);
+      const makeBtn = (iconName, label, onClick, isActive = false) =>
+        h(
+          "button",
+          {
+            class: `account-menu-item ${isActive ? "is-active-item" : ""}`,
+            type: "button",
+            onClick: async () => {
+              close();
+              await onClick();
+            },
+          },
+          h("span", { class: "account-menu-ico", "aria-hidden": "true" }, icon(iconName, isActive)),
+          h("span", { text: label })
+        );
+
+      const panel = h(
+        "div",
+        { class: "sheet-panel", role: "dialog", "aria-modal": "true", "aria-label": song.title },
+        h(
+          "div",
+          { class: "sheet-head" },
+          h("h2", { class: "modal-title", text: song.title }),
+          h("button", { class: "icon-btn", type: "button", "aria-label": "Đóng", onClick: close }, icon("close"))
+        ),
+        h(
+          "div",
+          { class: "sheet-body account-menu-body" },
+          makeBtn("play", "Phát video", () => app.player.playList(feedList, index, { openWatch: true })),
+          makeBtn(
+            "thumbsUp",
+            isFav ? "Bỏ thích bài hát" : "Thích bài hát",
+            async () => {
+              if (!app.me) {
+                toast("Đăng nhập để thích và lưu bài hát", "error");
+                location.hash = "#/account";
+                return;
+              }
+              try {
+                const res = await post(`favorites/${song.id}`);
+                if (res.favorited) app.favoriteIds.add(song.id);
+                else app.favoriteIds.delete(song.id);
+                toast(res.favorited ? "Đã thích bài hát" : "Đã bỏ thích");
+              } catch (err) {
+                toast(err.message, "error");
+              }
+            },
+            isFav
+          ),
+          makeBtn("listPlus", "Lưu vào playlist", () => openAddToPlaylistModal(song, app)),
+          makeBtn("queue", "Phát tiếp theo", () => app.player.addNext(song)),
+          makeBtn("plus", "Thêm vào hàng đợi", () => app.player.addToQueue(song)),
+          makeBtn("share", "Chia sẻ", async () => {
+            const url = `${location.origin}/?q=${encodeURIComponent(song.title)}`;
+            try {
+              if (navigator.share) await navigator.share({ title: song.title, text: song.artist || "", url });
+              else {
+                await navigator.clipboard.writeText(url);
+                toast("Đã sao chép liên kết chia sẻ");
+              }
+            } catch {
+              // canceled
+            }
+          }),
+          makeBtn("info", "Thông tin & bản quyền", () => openSongDetailModal(song.id, feedList, index, app))
         )
       );
-      return;
-    }
+      root.replaceChildren(panel);
+      root.hidden = false;
+      root.onclick = (ev) => {
+        if (ev.target === root) close();
+      };
+    };
 
-    const cards = list.map((song, index) => {
+    const cards = feedList.map((song, index) => {
       const mix = isCompilation(song);
+      const badgeText = song.duration > 0 ? formatDuration(song.duration) : mix ? "TỔNG HỢP" : song.source_type === "youtube" ? "VIDEO" : "AUDIO";
       const thumb = h(
         "button",
         {
           class: "youtube-video-thumb",
           type: "button",
           "aria-label": `Phát ${song.title}`,
-          onClick: () => app.player.playList(list, index),
+          onClick: () => app.player.playList(feedList, index, { openWatch: true }),
         },
         safeImg(artworkUrl(song), song.title),
         h("span", { class: "youtube-thumb-play" }, icon("play", true)),
-        h("span", { class: `youtube-thumb-source ${mix ? "is-mix" : ""}`, text: mix ? "TỔNG HỢP" : song.source_type === "youtube" ? "VIDEO" : "AUDIO" })
+        h("span", { class: `youtube-thumb-source ${song.duration > 0 ? "is-duration" : mix ? "is-mix" : ""}`, text: badgeText })
       );
+
+      const relTime = formatRelativeVi(song.created_at);
+      const metaParts = [
+        song.artist || "Nghệ sĩ Việt Nam",
+        `${formatCompactPlays(song.play_count)} xem`,
+        relTime || null,
+      ].filter(Boolean);
+
       return h(
         "article",
         { class: "youtube-video-card", "data-song-id": String(song.id) },
         thumb,
         h(
           "div",
-          { class: "youtube-video-info" },
-          h("div", { class: "youtube-video-avatar" }, safeImg(artworkUrl(song), song.artist || "Nghệ sĩ")),
+          { class: "youtube-video-info youtube-feed-info" },
+          h(
+            "div",
+            { class: "youtube-video-avatar" },
+            safeImg(artworkUrl(song), song.artist || "Nghệ sĩ")
+          ),
           h(
             "div",
             { class: "youtube-video-text" },
-            h("button", { class: "youtube-video-title", type: "button", text: song.title, onClick: () => app.player.playList(list, index) }),
-            h("div", { class: "youtube-video-artist", text: song.artist || "Nghệ sĩ Việt Nam" }),
-            h("div", { class: "youtube-video-meta", text: `${Number(song.play_count || 0).toLocaleString("vi-VN")} lượt nghe · ${mix ? "Tổng hợp nhiều bài" : song.source_type === "youtube" ? "YouTube" : "Audio"}` })
+            h("button", {
+              class: "youtube-video-title",
+              type: "button",
+              text: song.title,
+              onClick: () => app.player.playList(feedList, index, { openWatch: true }),
+            }),
+            h("div", { class: "youtube-video-meta", text: metaParts.join(" · ") })
           ),
-          h("button", {
-            class: "youtube-video-more",
-            type: "button",
-            title: "Chi tiết bài hát",
-            "aria-label": "Chi tiết bài hát",
-            onClick: () => openSongDetailModal(song.id, list, index, app),
-          }, icon("more"))
+          h(
+            "button",
+            {
+              class: "youtube-video-more",
+              type: "button",
+              "aria-label": "Tùy chọn video",
+              title: "Tùy chọn",
+              onClick: () => openCardMenu(song, index),
+            },
+            icon("more")
+          )
         )
       );
     });
-
     feedBody.replaceChildren(h("div", { class: "youtube-video-grid" }, ...cards));
-  };
-
-  const tabAll = h("button", { class: "youtube-tab active", type: "button", text: "Đề xuất" });
-  const tabComp = h("button", { class: "youtube-tab", type: "button", text: "Tổng hợp" });
-  const tabNew = h("button", { class: "youtube-tab", type: "button", text: "Mới nhất" });
-  const tabPop = h("button", { class: "youtube-tab", type: "button", text: "Phổ biến" });
-  const btnShuffleFeed = h(
-    "button",
-    {
-      class: "youtube-tab is-shuffle",
-      type: "button",
-      title: "Đổi vị trí hiển thị",
-      "aria-label": "Đổi vị trí hiển thị",
-      onClick: () => {
-        currentAll = shuffleLocal(currentAll);
-        currentNew = shuffleLocal(currentNew);
-        currentComp = shuffleLocal(currentComp);
-        currentPop = shuffleLocal(currentPop);
-        drawFeed();
-      },
-    },
-    icon("refresh"),
-    "Đổi vị trí"
-  );
-  const selectTab = (key, btn) => {
-    activeFeed = key;
-    for (const el of [tabAll, tabComp, tabNew, tabPop]) el.classList.toggle("active", el === btn);
-    drawFeed();
-  };
-  tabAll.onclick = () => selectTab("all", tabAll);
-  tabComp.onclick = () => selectTab("compilations", tabComp);
-  tabNew.onclick = () => selectTab("new", tabNew);
-  tabPop.onclick = () => selectTab("popular", tabPop);
-  drawFeed();
+  }
 
   const feedSection = h(
     "section",
@@ -401,17 +464,12 @@ export async function renderHome(container, app) {
     h(
       "div",
       { class: "youtube-section-head" },
-      h("div", null,
-        h("h2", { class: "youtube-section-title", text: "Dành cho bạn hôm nay" }),
-        h("p", { class: "youtube-section-subtitle", text: `${stats.songs || 0} bài hát & video tổng hợp · Thứ tự luôn làm mới` })
-      ),
-      h("div", { class: "youtube-tabs" }, tabAll, tabComp, tabNew, tabPop, btnShuffleFeed)
+      h("h2", { class: "youtube-section-title", text: "Dành cho bạn hôm nay" })
     ),
-    feedBody,
-    h("div", { class: "youtube-view-all" }, h("a", { href: "#/explore", text: "Xem toàn bộ thư viện →" }))
+    feedBody
   );
 
-  // Featured artists / albums (only show sections with real data to keep page airy & truthful)
+  // Featured albums / community playlists (only show sections with real data to keep page airy & truthful)
   const extraSections = [];
 
   if (albums.length) {
@@ -439,38 +497,6 @@ export async function renderHome(container, app) {
                 h("div", { class: "media-card-title", text: al.title }),
                 h("div", { class: "media-card-sub", text: `${al.artist_name || "Nhiều nghệ sĩ"} · ${al.song_count || 0} bài` })
               )
-            )
-          )
-        )
-      )
-    );
-  }
-
-
-  if (genres.length) {
-    extraSections.push(
-      h(
-        "section",
-        { class: "section" },
-        h(
-          "div",
-          { class: "section-head" },
-          h("h2", { class: "section-title", text: "Thể loại" }),
-          h("a", { class: "section-link", href: "#/genres", text: "Xem tất cả" })
-        ),
-        h(
-          "div",
-          { class: "genre-grid" },
-          ...genres.slice(0, 8).map((g) =>
-            h(
-              "button",
-              {
-                class: "genre-tile",
-                type: "button",
-                onClick: () => { location.hash = `#/explore?genre=${encodeURIComponent(g.name)}`; },
-              },
-              h("span", { class: "genre-tile-name", text: g.name }),
-              h("span", { class: "genre-tile-count", text: String(g.song_count || 0) })
             )
           )
         )

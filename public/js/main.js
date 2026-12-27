@@ -1,4 +1,4 @@
-import { get } from "./api.js";
+import { get, post } from "./api.js";
 import { createPlayer } from "./player.js";
 import {
   clearAllDirty,
@@ -8,6 +8,7 @@ import {
   hasUnsavedChanges,
   icon,
   openInstallModal,
+  toast,
 } from "./ui.js";
 import { closeSearchOverlay, openSearchOverlay } from "./search.js";
 import { renderAdmin } from "./views/admin.js";
@@ -33,11 +34,6 @@ const mainEl = document.getElementById("app-main");
 const footerEl = document.getElementById("site-footer");
 const noticeEl = document.getElementById("site-notice");
 const accountBtn = document.getElementById("header-account-btn");
-const mobileBtn = document.getElementById("mobile-menu-btn");
-const mobileDrawer = document.getElementById("mobile-drawer");
-const mobileBackdrop = document.getElementById("mobile-drawer-backdrop");
-const mobileClose = document.getElementById("mobile-drawer-close");
-const mobileNavList = document.getElementById("mobile-nav-list");
 const installBtn = document.getElementById("install-pwa-btn");
 const headerSearchBtn = document.getElementById("header-search-btn");
 const headerChipsEl = document.getElementById("header-chips");
@@ -57,8 +53,25 @@ const app = {
     android_store_url: "https://play.google.com/store",
     google_client_id: "",
     footer_text: "Music Hub - Không gian nghe nhạc trực tuyến dành cho mọi thiết bị.",
+    logo_url: "/assets/logo-music-hub.png?v=39",
+    is_custom_logo: false,
   },
   player: null,
+  applySiteLogo(url, altText) {
+    const safeLogo =
+      typeof url === "string" && url.startsWith("/") && !url.startsWith("//")
+        ? url
+        : "/assets/logo-music-hub.png?v=39";
+    ["brand-logo-img", "splash-logo-img", "footer-logo-img"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) {
+        if (el.getAttribute("src") !== safeLogo) el.setAttribute("src", safeLogo);
+        if (altText) el.setAttribute("alt", altText);
+      }
+    });
+    const brandLink = document.getElementById("brand-link");
+    if (brandLink && altText) brandLink.setAttribute("aria-label", altText);
+  },
   async refreshConfig() {
     try {
       const cfg = await get("config");
@@ -69,6 +82,7 @@ const app = {
       document.getElementById("footer-brand-name").textContent = app.config.site_name;
       document.getElementById("footer-copy-name").textContent = app.config.site_name;
       document.getElementById("footer-text").textContent = app.config.footer_text;
+      app.applySiteLogo(app.config.logo_url, app.config.site_name);
       if (app.config.site_notice) {
         noticeEl.textContent = app.config.site_notice;
         noticeEl.hidden = false;
@@ -103,20 +117,114 @@ const app = {
   },
   updateHeaderAccount() {
     if (!app.me) {
-      accountBtn.textContent = "Tài khoản";
+      accountBtn.classList.remove("is-avatar");
+      accountBtn.textContent = "Đăng nhập";
       accountBtn.href = "#/account";
+      accountBtn.setAttribute("aria-label", "Đăng nhập");
+      accountBtn.title = "Đăng nhập";
+      accountBtn.onclick = null;
       return;
     }
-    if (app.me.role === "admin") {
-      accountBtn.textContent = "Quản trị";
-      accountBtn.href = "#/admin";
-    } else {
-      const shortName = (app.me.display_name || app.me.email.split("@")[0]).slice(0, 14);
-      accountBtn.textContent = shortName;
-      accountBtn.href = "#/account";
-    }
+    const displayName = app.me.display_name || app.me.email.split("@")[0] || "Tài khoản";
+    const initial = displayName.trim().charAt(0).toUpperCase() || "U";
+    accountBtn.classList.add("is-avatar");
+    accountBtn.textContent = initial;
+    accountBtn.href = "#/account";
+    accountBtn.setAttribute("aria-label", "Mở menu tài khoản");
+    accountBtn.title = displayName;
+    accountBtn.onclick = (e) => {
+      e.preventDefault();
+      openAccountMenu();
+    };
   },
 };
+
+function openAccountMenu() {
+  if (!app.me) {
+    location.hash = "#/account";
+    return;
+  }
+  const root = document.getElementById("sheet-root");
+  const close = () => {
+    root.hidden = true;
+    root.replaceChildren();
+  };
+  const displayName = app.me.display_name || app.me.email.split("@")[0] || "Thành viên";
+  const initial = displayName.trim().charAt(0).toUpperCase() || "U";
+
+  const makeLink = (iconName, label, href) =>
+    h(
+      "a",
+      { class: "account-menu-item", href, onClick: close },
+      h("span", { class: "account-menu-ico", "aria-hidden": "true" }, icon(iconName)),
+      h("span", { text: label })
+    );
+
+  const items = [
+    h(
+      "div",
+      { class: "account-menu-user" },
+      h("div", { class: "account-menu-avatar", text: initial }),
+      h(
+        "div",
+        { class: "account-menu-user-info" },
+        h("div", { class: "account-menu-name", text: displayName }),
+        h("div", { class: "account-menu-email", text: app.me.email || "" })
+      )
+    ),
+    h("div", { class: "account-menu-divider" }),
+    makeLink("list", "Playlist", "#/playlists"),
+    makeLink("heart", "Yêu thích", "#/favorites"),
+    makeLink("clock", "Đã nghe", "#/history"),
+    makeLink("queue", "Hàng đợi phát", "#/queue"),
+    h("div", { class: "account-menu-divider" }),
+    makeLink("info", "Thông tin tài khoản", "#/account?section=profile"),
+    makeLink("sliders", "Đổi mật khẩu", "#/account?section=password"),
+    app.me.role === "admin" ? makeLink("sliders", "Quản trị hệ thống", "#/admin") : null,
+    h("div", { class: "account-menu-divider" }),
+    h(
+      "button",
+      {
+        class: "account-menu-item is-danger",
+        type: "button",
+        onClick: async () => {
+          close();
+          try {
+            await post("logout");
+            app.me = null;
+            app.favoriteIds.clear();
+            app.updateHeaderAccount();
+            toast("Đã đăng xuất");
+            if (location.pathname.startsWith("/admin")) location.hash = "#/";
+            else await route();
+          } catch (err) {
+            toast(err.message, "error");
+          }
+        },
+      },
+      h("span", { class: "account-menu-ico", "aria-hidden": "true" }, icon("close")),
+      h("span", { text: "Đăng xuất" })
+    ),
+  ].filter(Boolean);
+
+  const panel = h(
+    "div",
+    { class: "sheet-panel account-menu-panel", role: "dialog", "aria-modal": "true", "aria-label": "Menu tài khoản" },
+    h(
+      "div",
+      { class: "sheet-head" },
+      h("h2", { class: "modal-title", text: "Tài khoản" }),
+      h("button", { class: "icon-btn", type: "button", "aria-label": "Đóng", onClick: close }, icon("close"))
+    ),
+    h("div", { class: "sheet-body account-menu-body" }, ...items)
+  );
+
+  root.replaceChildren(panel);
+  root.hidden = false;
+  root.onclick = (ev) => {
+    if (ev.target === root) close();
+  };
+}
 
 app.player = createPlayer(app);
 
@@ -139,46 +247,6 @@ function setActiveNav(key, chipKey = "") {
   }
 }
 
-function closeDrawer() {
-  mobileDrawer.hidden = true;
-  mobileBackdrop.hidden = true;
-  mobileBtn.setAttribute("aria-expanded", "false");
-}
-
-function openDrawer() {
-  const links = [
-    ["Trang chủ", "#/"],
-    ["Khám phá bài hát", "#/explore"],
-    ["Nghệ sĩ", "#/artists"],
-    ["Album", "#/albums"],
-    ["Thể loại", "#/genres"],
-    null,
-    ["Playlist", "#/playlists"],
-    ["Yêu thích", "#/favorites"],
-    ["Lịch sử nghe", "#/history"],
-    ["Hàng đợi phát", "#/queue"],
-    null,
-    ["Tài khoản", "#/account"],
-  ];
-  if (app.me?.role === "admin") links.push(["Quản trị hệ thống", "#/admin"]);
-  mobileNavList.replaceChildren(
-    ...links.map((item) => {
-      if (!item) return h("div", { class: "mobile-nav-divider" });
-      return h("a", {
-        href: item[1],
-        class: location.pathname === (item[1].slice(1) || "/") ? "active" : "",
-        onClick: closeDrawer,
-        text: item[0],
-      });
-    })
-  );
-  mobileDrawer.hidden = false;
-  mobileBackdrop.hidden = false;
-  mobileBtn.setAttribute("aria-expanded", "true");
-}
-
-mobileBtn.replaceChildren(icon("menu"));
-mobileClose.replaceChildren(icon("close"));
 if (headerSearchBtn) {
   headerSearchBtn.replaceChildren(icon("search"));
   headerSearchBtn.onclick = () => openSearchOverlay(app);
@@ -190,9 +258,55 @@ headerChipsEl?.querySelector('[data-chip="home"]')?.addEventListener("click", (e
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 });
-mobileBtn.onclick = openDrawer;
-mobileClose.onclick = closeDrawer;
-mobileBackdrop.onclick = closeDrawer;
+
+const chipMoreBtn = document.getElementById("chip-more-btn");
+if (chipMoreBtn) {
+  chipMoreBtn.onclick = () => {
+    const root = document.getElementById("sheet-root");
+    const close = () => {
+      root.hidden = true;
+      root.replaceChildren();
+    };
+    const items = [
+      ["Nhạc Tết", "#/explore?genre=Nh%E1%BA%A1c%20T%E1%BA%BFt"],
+      ["Nhạc tổng hợp", "#/explore?genre=Nh%E1%BA%A1c%20t%E1%BB%95ng%20h%E1%BB%A3p"],
+      ["Mới nhất", "#/explore?sort=newest"],
+      ["Thể loại", "#/genres"],
+      ["Album", "#/albums"],
+      ["Playlist", "#/playlists"],
+      ["Yêu thích", "#/favorites"],
+      ["Lịch sử nghe", "#/history"],
+    ];
+    const grid = h(
+      "div",
+      { class: "more-menu-grid" },
+      ...items.map(([label, href]) =>
+        h("a", {
+          class: "more-menu-item",
+          href,
+          text: label,
+          onClick: close,
+        })
+      )
+    );
+    const panel = h(
+      "div",
+      { class: "sheet-panel", role: "dialog", "aria-modal": "true", "aria-label": "Thêm mục điều hướng" },
+      h(
+        "div",
+        { class: "sheet-head" },
+        h("h2", { class: "modal-title", text: "Khám phá thêm" }),
+        h("button", { class: "icon-btn", type: "button", "aria-label": "Đóng", onClick: close }, icon("close"))
+      ),
+      h("div", { class: "sheet-body" }, grid)
+    );
+    root.replaceChildren(panel);
+    root.hidden = false;
+    root.onclick = (ev) => {
+      if (ev.target === root) close();
+    };
+  };
+}
 
 document.getElementById("footer-year").textContent = String(new Date().getFullYear());
 
@@ -232,38 +346,38 @@ async function route() {
     const g = queryParams.get("genre") || "";
     const s = queryParams.get("sort") || "";
     const chip =
-      g === "Nhạc tổng hợp" ? "compilations" : g === "Nhạc Tết" ? "tet" : s === "newest" ? "newest" : "music";
+      g === "Nhạc tổng hợp" ? "podcast" : s === "newest" ? "live" : g ? "more" : "music";
     setActiveNav("explore", chip);
     await renderExplore(mainEl, app, queryParams);
   } else if (parts[0] === "artists" && parts[1]) {
-    setActiveNav("artists", "music");
+    setActiveNav("artists", "subscriptions");
     await renderArtistDetail(mainEl, app, parts[1]);
   } else if (parts[0] === "artists") {
-    setActiveNav("artists", "music");
+    setActiveNav("artists", "subscriptions");
     await renderArtists(mainEl, app);
   } else if (parts[0] === "albums" && parts[1]) {
-    setActiveNav("albums", "music");
+    setActiveNav("albums", "more");
     await renderAlbumDetail(mainEl, app, parts[1]);
   } else if (parts[0] === "albums") {
-    setActiveNav("albums", "music");
+    setActiveNav("albums", "more");
     await renderAlbums(mainEl, app);
   } else if (parts[0] === "genres") {
-    setActiveNav("explore", "genres");
+    setActiveNav("explore", "more");
     await renderGenres(mainEl);
   } else if (parts[0] === "library" || (parts[0] === "playlists" && !parts[1])) {
-    setActiveNav("library", "playlists");
+    setActiveNav("library", "more");
     await renderPlaylists(mainEl, app);
   } else if (parts[0] === "playlists" && parts[1]) {
-    setActiveNav("library", "playlists");
+    setActiveNav("library", "more");
     await renderPlaylistDetail(mainEl, app, parts[1]);
   } else if (parts[0] === "favorites") {
-    setActiveNav("library", "favorites");
+    setActiveNav("library", "more");
     await renderFavorites(mainEl, app);
   } else if (parts[0] === "history") {
-    setActiveNav("library", "history");
+    setActiveNav("library", "more");
     await renderHistory(mainEl, app);
   } else if (parts[0] === "queue") {
-    setActiveNav("library", "playlists");
+    setActiveNav("library", "more");
     renderQueuePage(mainEl, app);
   } else if (parts[0] === "account") {
     setActiveNav("", "");
@@ -305,7 +419,6 @@ window.addEventListener("hashchange", async () => {
   }
   history.replaceState(null, "", nextPath);
   currentPath = location.pathname + location.search;
-  closeDrawer();
   await route();
   window.scrollTo({ top: 0 });
 });
@@ -316,7 +429,6 @@ window.addEventListener("popstate", async () => {
     return;
   }
   currentPath = location.pathname + location.search;
-  closeDrawer();
   await route();
   window.scrollTo({ top: 0 });
 });
@@ -337,17 +449,37 @@ if ("serviceWorker" in navigator) {
 
 // Initial boot
 (async () => {
-  await Promise.all([app.refreshConfig(), app.refreshUser()]);
-  // Normalize legacy hash URLs and preserve shared playlist links.
-  const legacyHash = location.hash;
-  if (legacyHash.startsWith("#/")) {
-    history.replaceState(null, "", legacyHash.slice(1));
-  } else {
-    const plParam = new URLSearchParams(location.search).get("pl");
-    if (plParam && /^\d+$/.test(plParam) && location.pathname === "/") {
-      history.replaceState(null, "", `/playlists/${plParam}`);
+  const splashEl = document.getElementById("app-splash");
+  const bootStart = performance.now();
+  let splashClosed = false;
+  const hideSplash = () => {
+    if (splashClosed || !splashEl) return;
+    splashClosed = true;
+    const elapsed = performance.now() - bootStart;
+    const delay = Math.max(0, 450 - elapsed);
+    setTimeout(() => {
+      splashEl.classList.add("is-hidden");
+      setTimeout(() => splashEl.remove(), 300);
+    }, delay);
+  };
+  const fallbackTimer = setTimeout(hideSplash, 4000);
+
+  try {
+    await Promise.all([app.refreshConfig(), app.refreshUser()]);
+    // Normalize legacy hash URLs and preserve shared playlist links.
+    const legacyHash = location.hash;
+    if (legacyHash.startsWith("#/")) {
+      history.replaceState(null, "", legacyHash.slice(1));
+    } else {
+      const plParam = new URLSearchParams(location.search).get("pl");
+      if (plParam && /^\d+$/.test(plParam) && location.pathname === "/") {
+        history.replaceState(null, "", `/playlists/${plParam}`);
+      }
     }
+    currentPath = location.pathname + location.search;
+    await route();
+  } finally {
+    clearTimeout(fallbackTimer);
+    hideSplash();
   }
-  currentPath = location.pathname + location.search;
-  await route();
-})();;
+})();

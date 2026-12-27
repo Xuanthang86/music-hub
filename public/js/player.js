@@ -1,5 +1,5 @@
 import { get, post } from "./api.js";
-import { artworkUrl, confirmDialog, formatDuration, h, icon, metaTags, safeImg, toast } from "./ui.js";
+import { artworkUrl, confirmDialog, formatDuration, h, icon, metaTags, openAddToPlaylistModal, safeImg, toast } from "./ui.js";
 
 const MODE_ORDER = ["shuffle_genre", "queue", "all", "one", "single"];
 const MODE_LABEL = {
@@ -27,7 +27,33 @@ function compactSong(s) {
     cover_key: String(s.cover_key || ""),
     album_cover_key: String(s.album_cover_key || ""),
     album_cover_url: String(s.album_cover_url || ""),
+    play_count: Number(s.play_count) || 0,
+    created_at: String(s.created_at || ""),
   };
+}
+
+function fmtCompactPlays(n) {
+  const num = Number(n || 0);
+  if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(num >= 10_000_000 ? 0 : 1).replace(/\.0$/, "")} Tr`;
+  if (num >= 1_000) return `${Math.round(num / 1_000)} N`;
+  return String(num);
+}
+
+function fmtRelVi(dateStr) {
+  if (!dateStr) return "";
+  const iso = String(dateStr).includes("T") ? String(dateStr) : String(dateStr).replace(" ", "T") + "Z";
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 3600) return "Mới đăng";
+  const hours = Math.floor(diffSec / 3600);
+  if (hours < 24) return `${hours} giờ trước`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days} ngày trước`;
+  if (days < 30) return `${Math.floor(days / 7)} tuần trước`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return `${months} tháng trước`;
+  return `${Math.floor(months / 12)} năm trước`;
 }
 
 function normText(v) {
@@ -85,6 +111,7 @@ function loadYouTubeApi() {
 }
 
 export function createPlayer(app) {
+  const dockEl = document.getElementById("player-dock");
   const audio = document.getElementById("audio-el");
   const titleEl = document.getElementById("player-title");
   const artistEl = document.getElementById("player-artist");
@@ -102,14 +129,14 @@ export function createPlayer(app) {
   const btnSleep = document.getElementById("btn-sleep");
   const btnQueue = document.getElementById("btn-queue");
 
-  // Official inline YouTube IFrame stage (stays visible on platform so users never leave Music Hub)
+  // Official inline YouTube Watch View / Mini Stage (stays alive so playback never resets on collapse)
   const ytTitleEl = h("div", { class: "yt-stage-title", text: "YouTube chính thức" });
   const ytToggleBtn = h("button", {
     class: "yt-stage-btn",
     type: "button",
-    "aria-label": "Thu gọn khung video",
-    title: "Thu gọn khung video",
-    text: "Thu gọn",
+    "aria-label": "Mở rộng khung video",
+    title: "Mở rộng khung video",
+    text: "Mở rộng",
   });
   const ytCloseBtn = h("button", {
     class: "yt-stage-btn",
@@ -118,16 +145,101 @@ export function createPlayer(app) {
     title: "Đóng",
   }, icon("close"));
   const ytMount = h("div", { id: "yt-player-mount" });
+
+  // Watch View detail body (shown only when expanded in is-watch mode)
+  const watchTitleEl = h("h2", { class: "watch-title" });
+  const watchMetaEl = h("div", { class: "watch-meta" });
+  const watchLikeBtn = h("button", { class: "watch-like-btn", type: "button", "aria-label": "Thích video" });
+  const watchCollapseBtn = h("button", {
+    class: "watch-collapse-btn",
+    type: "button",
+    "aria-label": "Thu gọn trình phát",
+    title: "Thu gọn",
+  }, icon("chevronDown"));
+  const watchArtistAvatar = h("div", { class: "watch-artist-avatar" });
+  const watchArtistName = h("div", { class: "watch-artist-name" });
+  const watchArtistSub = h("div", { class: "watch-artist-sub" });
+  const watchArtistBtn = h("button", { class: "watch-sub-btn", type: "button", text: "Xem kênh" });
+  const watchInfoBody = h("div", { class: "watch-info-body" });
+  const watchRelatedList = h("div", { class: "watch-related-list" });
+
+  const makeWatchAction = (icoName, label, onClick) =>
+    h(
+      "button",
+      { class: "watch-action-btn", type: "button", onClick },
+      h("span", { class: "watch-action-ico", "aria-hidden": "true" }, icon(icoName)),
+      h("span", { text: label })
+    );
+
+  const watchActionsRow = h(
+    "div",
+    { class: "watch-actions-row" },
+    makeWatchAction("listPlus", "Thêm vào", () => {
+      const s = currentSong();
+      if (s) openAddToPlaylistModal(s, app);
+    }),
+    makeWatchAction("headphones", "Nền", () => {
+      setWatchExpanded(false);
+      toast("Đã thu gọn trình phát. Lưu ý: trình duyệt có thể tạm dừng video YouTube khi thoát app; file Audio trực tiếp (MP3/M4A/OGG) sẽ phát nền liên tục.");
+    }),
+    makeWatchAction("pip", "Trình phát nổi", () => {
+      setWatchExpanded(false);
+      toast("Đã chuyển sang thanh phát thu gọn");
+    }),
+    makeWatchAction("share", "Chia sẻ", async () => {
+      const s = currentSong();
+      if (!s) return;
+      const url = `${location.origin}/?q=${encodeURIComponent(s.title)}`;
+      try {
+        if (navigator.share) await navigator.share({ title: s.title, text: s.artist || "", url });
+        else {
+          await navigator.clipboard.writeText(url);
+          toast("Đã sao chép liên kết chia sẻ");
+        }
+      } catch {
+        // user dismissed share
+      }
+    })
+  );
+
+  const watchBody = h(
+    "div",
+    { class: "watch-body" },
+    h("div", { class: "watch-title-row" }, watchTitleEl, watchCollapseBtn),
+    h("div", { class: "watch-meta-row" }, watchMetaEl, watchLikeBtn),
+    watchActionsRow,
+    h(
+      "div",
+      { class: "watch-artist-row" },
+      watchArtistAvatar,
+      h("div", { class: "watch-artist-text" }, watchArtistName, watchArtistSub),
+      watchArtistBtn
+    ),
+    h(
+      "div",
+      { class: "watch-info-card" },
+      h("div", { class: "watch-info-title", text: "Thông tin video" }),
+      watchInfoBody
+    ),
+    h(
+      "div",
+      { class: "watch-related-section" },
+      h("div", { class: "watch-info-title", text: "Video tiếp theo" }),
+      watchRelatedList
+    )
+  );
+
   const ytStage = h(
     "div",
-    { class: "yt-stage", hidden: true, role: "region", "aria-label": "Trình phát video YouTube chính thức" },
+    { class: "yt-stage is-mini", hidden: true, role: "region", "aria-label": "Trình phát video YouTube chính thức" },
     h(
       "div",
       { class: "yt-stage-head" },
       ytTitleEl,
       h("div", { class: "yt-stage-actions" }, ytToggleBtn, ytCloseBtn)
     ),
-    h("div", { class: "yt-stage-frame" }, ytMount)
+    h("div", { class: "yt-stage-frame" }, ytMount),
+    watchBody
   );
   document.body.appendChild(ytStage);
 
@@ -145,7 +257,7 @@ export function createPlayer(app) {
 
   const state = {
     queue: savedQueue,
-    at: savedQueue.length && Number.isInteger(savedAt) && savedAt >= 0 && savedAt < savedQueue.length ? savedAt : -1,
+    at: -1,
     mode: initialMode,
     backStack: [],
     recentIds: [],
@@ -169,7 +281,7 @@ export function createPlayer(app) {
     ytPendingStart: 0,
     ytPendingAutoplay: false,
     ytPlaying: false,
-    ytMinimized: false,
+    ytMinimized: true,
     ytTick: null,
     listeners: new Set(),
   };
@@ -180,17 +292,128 @@ export function createPlayer(app) {
   audio.volume = state.volume;
   volEl.value = String(state.volume);
 
-  ytToggleBtn.onclick = () => {
-    state.ytMinimized = !state.ytMinimized;
-    ytStage.classList.toggle("is-mini", state.ytMinimized);
-    ytToggleBtn.textContent = state.ytMinimized ? "Mở video" : "Thu gọn";
-    ytToggleBtn.setAttribute("aria-label", state.ytMinimized ? "Mở khung video" : "Thu gọn khung video");
-    ytToggleBtn.title = state.ytMinimized ? "Mở khung video" : "Thu gọn khung video";
-  };
+  function setWatchExpanded(expanded) {
+    state.ytMinimized = !expanded;
+    ytStage.classList.toggle("is-mini", !expanded);
+    ytStage.classList.toggle("is-watch", expanded);
+    document.body.classList.toggle("has-watch-open", expanded && !ytStage.hidden);
+    ytToggleBtn.textContent = expanded ? "Thu gọn" : "Mở rộng";
+    ytToggleBtn.setAttribute("aria-label", expanded ? "Thu gọn khung video" : "Mở rộng khung video");
+    ytToggleBtn.title = expanded ? "Thu gọn khung video" : "Mở rộng khung video";
+    if (expanded) updateWatchView();
+  }
+
+  function updateWatchView() {
+    const song = currentSong();
+    if (!song) return;
+    watchTitleEl.textContent = song.title;
+    const rel = fmtRelVi(song.created_at);
+    const meta = [`${fmtCompactPlays(song.play_count)} xem`, rel || null].filter(Boolean).join(" · ");
+    watchMetaEl.textContent = meta || "Music Hub";
+
+    const isFav = app.favoriteIds.has(song.id);
+    watchLikeBtn.classList.toggle("is-active", isFav);
+    watchLikeBtn.replaceChildren(icon("thumbsUp", isFav), h("span", { text: isFav ? "Đã thích" : "Thích" }));
+    watchLikeBtn.onclick = async () => {
+      if (!app.me) {
+        toast("Đăng nhập để thích video", "error");
+        setWatchExpanded(false);
+        location.hash = "#/account";
+        return;
+      }
+      try {
+        const res = await post(`favorites/${song.id}`);
+        if (res.favorited) app.favoriteIds.add(song.id);
+        else app.favoriteIds.delete(song.id);
+        updateWatchView();
+        toast(res.favorited ? "Đã thích video" : "Đã bỏ thích");
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    };
+
+    const cover = artworkUrl(song);
+    watchArtistAvatar.replaceChildren(safeImg(cover, song.artist || "Nghệ sĩ"));
+    watchArtistName.textContent = song.artist || "Nghệ sĩ Việt Nam";
+    watchArtistSub.textContent = song.genre || "Kênh phát hành chính thức";
+    watchArtistBtn.onclick = () => {
+      setWatchExpanded(false);
+      location.hash = song.artist ? `#/explore?q=${encodeURIComponent(song.artist)}` : "#/artists";
+    };
+
+    watchInfoBody.textContent = "Đang tải thông tin bài hát...";
+    get(`songs/${song.id}`)
+      .then(({ song: full }) => {
+        if (currentSong()?.id !== song.id) return;
+        const lines = [
+          full.description || null,
+          full.attribution ? `Ghi công: ${full.attribution}` : null,
+          full.license ? `Giấy phép: ${full.license}` : null,
+        ].filter(Boolean);
+        watchInfoBody.replaceChildren(
+          ...lines.map((t) => h("p", { class: "watch-info-line", text: t }))
+        );
+      })
+      .catch(() => {
+        watchInfoBody.textContent = song.genre ? `Thể loại: ${song.genre}` : "Video chính thức trên Music Hub";
+      });
+
+    // Populate related / up next videos from current queue (prefer same genre first)
+    const curGenres = songGenreSet(song);
+    const others = state.queue
+      .map((s, idx) => ({ s, idx }))
+      .filter(({ s }) => s && s.id !== song.id);
+    others.sort((a, b) => {
+      const aMatch = [...songGenreSet(a.s)].some((g) => curGenres.has(g)) ? 0 : 1;
+      const bMatch = [...songGenreSet(b.s)].some((g) => curGenres.has(g)) ? 0 : 1;
+      return aMatch - bMatch;
+    });
+    watchRelatedList.replaceChildren(
+      ...others.slice(0, 10).map(({ s, idx }) => {
+        const metaTxt = [s.artist || "Nghệ sĩ", s.play_count ? `${fmtCompactPlays(s.play_count)} xem` : null]
+          .filter(Boolean)
+          .join(" · ");
+        return h(
+          "button",
+          {
+            class: "watch-related-item",
+            type: "button",
+            onClick: () => playAt(idx, { autoplay: true, startAt: 0 }),
+          },
+          h("div", { class: "watch-related-thumb" }, safeImg(artworkUrl(s), s.title)),
+          h(
+            "div",
+            { class: "watch-related-text" },
+            h("div", { class: "watch-related-title", text: s.title }),
+            h("div", { class: "watch-related-meta", text: metaTxt })
+          )
+        );
+      })
+    );
+  }
+
+  ytToggleBtn.onclick = () => setWatchExpanded(state.ytMinimized);
+  watchCollapseBtn.onclick = () => setWatchExpanded(false);
   ytCloseBtn.onclick = () => {
     stopYouTube(true);
+    audio.pause();
+    audio.removeAttribute("src");
+    state.at = -1;
+    document.body.classList.remove("has-watch-open");
+    ytStage.classList.remove("is-watch");
+    updateMeta();
     updateIcons();
+    notify();
   };
+
+  // Allow clicking the bottom mini-dock title/cover to expand Watch View cleanly
+  const dockMetaEl = dockEl?.querySelector(".player-meta");
+  if (dockMetaEl) {
+    dockMetaEl.style.cursor = "pointer";
+    dockMetaEl.onclick = () => {
+      if (isYouTubeSong()) setWatchExpanded(true);
+    };
+  }
 
   function currentSong() {
     return state.at >= 0 ? state.queue[state.at] || null : null;
@@ -279,8 +502,15 @@ export function createPlayer(app) {
     }
   }
 
+  function updateDockVisibility() {
+    const hasTrack = Boolean(currentSong());
+    if (dockEl) dockEl.hidden = !hasTrack;
+    document.body.classList.toggle("has-player", hasTrack);
+  }
+
   function updateMeta() {
     const song = currentSong();
+    updateDockVisibility();
     if (!song) {
       titleEl.textContent = "Chọn một bài để nghe";
       artistEl.textContent = "Sẵn sàng phát nhạc";
@@ -295,6 +525,7 @@ export function createPlayer(app) {
     ytTitleEl.textContent = song.artist ? `${song.title} — ${song.artist}` : song.title;
     const cover = artworkUrl(song);
     coverWrap.replaceChildren(safeImg(cover, song.title));
+    if (!state.ytMinimized) updateWatchView();
     if ("mediaSession" in navigator && typeof MediaMetadata !== "undefined") {
       const absCover = cover.startsWith("http") ? cover : new URL(cover, location.origin).href;
       navigator.mediaSession.metadata = new MediaMetadata({
@@ -488,14 +719,8 @@ export function createPlayer(app) {
     state.ytPendingStart = Math.max(0, Math.floor(startAt));
     state.ytPendingAutoplay = autoplay;
 
-    // Ensure the player stage is visible on first autoplay so mobile browsers never block playback
-    if (autoplay && !state.ytReady && state.ytMinimized) {
-      state.ytMinimized = false;
-      ytStage.classList.remove("is-mini");
-      ytToggleBtn.textContent = "Thu gọn";
-      ytToggleBtn.setAttribute("aria-label", "Thu gọn khung video");
-      ytToggleBtn.title = "Thu gọn khung video";
-    }
+    // Keep player collapsed by default; users click "Mở rộng" whenever they want to watch the video
+    ytStage.classList.toggle("is-mini", state.ytMinimized);
 
     if (state.ytReady && state.ytPlayer?.loadVideoById) {
       applyVolumeToYt();
@@ -598,10 +823,15 @@ export function createPlayer(app) {
     notify();
   }
 
-  function playList(list, index = 0) {
+  function playList(list, index = 0, opts = {}) {
     if (!list?.length) return;
     state.queue = [...list];
-    playAt(Math.max(0, Math.min(index, list.length - 1)));
+    const targetIdx = Math.max(0, Math.min(index, list.length - 1));
+    const target = state.queue[targetIdx];
+    playAt(targetIdx);
+    if (opts.openWatch && isYouTubeSong(target)) {
+      setWatchExpanded(true);
+    }
   }
 
   function togglePlay() {

@@ -7,38 +7,39 @@
   <meta name="description" content="Nghe nhạc trực tuyến, không quảng cáo">
   <meta property="og:title" content="Music Hub">
   <meta property="og:description" content="Nghe nhạc trực tuyến, không quảng cáo">
-  <meta name="theme-color" content="#e6f2f6">
+  <meta name="theme-color" content="#ffffff">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="manifest" href="/manifest.json">
-  <link rel="icon" href="/icon-192.png" type="image/png">
-  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="manifest" href="/manifest.json?v=41">
+  <link rel="icon" href="/icon-192.png?v=41" type="image/png">
+  <link rel="apple-touch-icon" href="/icon-192.png?v=41">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://www.youtube.com">
   <link rel="preconnect" href="https://i.ytimg.com">
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/tokens.css">
-  <link rel="stylesheet" href="/css/layout.css">
-  <link rel="stylesheet" href="/css/components.css">
-  <link rel="stylesheet" href="/css/admin.css">
+  <link rel="stylesheet" href="/css/tokens.css?v=41">
+  <link rel="stylesheet" href="/css/layout.css?v=41">
+  <link rel="stylesheet" href="/css/components.css?v=41">
+  <link rel="stylesheet" href="/css/admin.css?v=41">
   <script src="https://www.youtube.com/iframe_api" async></script>
 </head>
 <body>
+  <div id="app-splash" class="app-splash" role="status" aria-label="Đang tải Music Hub">
+    <div class="app-splash-wrap">
+      <span class="app-splash-ring" aria-hidden="true"></span>
+      <img id="splash-logo-img" class="app-splash-logo" src="/assets/logo-music-hub.png?v=39" alt="Music Hub">
+    </div>
+  </div>
   <a class="skip-link" href="#app-main">Chuyển đến nội dung chính</a>
 
   <div id="site-notice" class="site-notice" hidden role="region" aria-label="Thông báo hệ thống"></div>
 
   <header class="site-header" id="site-header">
     <div class="header-inner">
-      <a class="brand" href="#/" id="brand-link">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 18" width="24" height="18" fill="none">
-            <rect width="24" height="18" rx="5" fill="#ff0033"/>
-            <path d="M9.8 5.2L16 9l-6.2 3.8V5.2z" fill="#fff"/>
-          </svg>
-        </span>
-        <span id="brand-text">Music Hub</span>
+      <a class="brand" href="#/" id="brand-link" aria-label="Music Hub">
+        <img id="brand-logo-img" class="brand-logo-img" src="/assets/logo-music-hub.png?v=39" alt="Music Hub">
+        <span id="brand-text" class="sr-only">Music Hub</span>
       </a>
 
       <nav class="primary-nav" aria-label="Điều hướng chính">
@@ -51,34 +52,21 @@
 
       <div class="header-actions">
         <button class="icon-btn header-icon-btn" id="header-search-btn" type="button" aria-label="Tìm kiếm" title="Tìm kiếm"></button>
-        <a class="btn btn-header btn-sm" href="#/account" id="header-account-btn">Tài khoản</a>
-        <button class="icon-btn header-icon-btn mobile-menu-btn" id="mobile-menu-btn" type="button" aria-label="Mở menu điều hướng" aria-expanded="false" aria-controls="mobile-drawer"></button>
+        <a class="btn btn-header btn-sm" href="#/account" id="header-account-btn">Đăng nhập</a>
       </div>
     </div>
   </header>
 
   <nav class="header-chips" id="header-chips" aria-label="Điều hướng nhanh">
     <a class="header-chip is-active" href="#/" data-chip="home">Trang chủ</a>
+    <a class="header-chip" href="#/artists" data-chip="subscriptions">Kênh đăng ký</a>
     <a class="header-chip" href="#/explore" data-chip="music">Âm nhạc</a>
-    <a class="header-chip" href="#/explore?genre=Nh%E1%BA%A1c%20t%E1%BB%95ng%20h%E1%BB%A3p" data-chip="compilations">Tổng hợp</a>
-    <a class="header-chip" href="#/explore?genre=Nh%E1%BA%A1c%20T%E1%BA%BFt" data-chip="tet">Nhạc Tết</a>
-    <a class="header-chip" href="#/explore?sort=newest" data-chip="newest">Mới nhất</a>
-    <a class="header-chip" href="#/genres" data-chip="genres">Thể loại</a>
-    <a class="header-chip" href="#/playlists" data-chip="playlists">Playlist</a>
-    <a class="header-chip" href="#/favorites" data-chip="favorites">Yêu thích</a>
-    <a class="header-chip" href="#/history" data-chip="history">Đã nghe</a>
+    <a class="header-chip" href="#/explore?sort=newest" data-chip="live">Trực tiếp</a>
+    <a class="header-chip" href="#/explore?genre=Nh%E1%BA%A1c%20t%E1%BB%95ng%20h%E1%BB%A3p" data-chip="podcast">Podcast</a>
+    <button class="header-chip" type="button" id="chip-more-btn" data-chip="more">Thêm</button>
   </nav>
 
   <div id="search-overlay" class="search-overlay" hidden role="dialog" aria-modal="true" aria-label="Tìm kiếm trên Music Hub"></div>
-
-  <div id="mobile-drawer-backdrop" class="drawer-backdrop" hidden></div>
-  <aside id="mobile-drawer" class="mobile-drawer" aria-label="Menu điều hướng di động" hidden>
-    <div class="mobile-drawer-head">
-      <span class="brand-dark">Music Hub</span>
-      <button class="icon-btn" id="mobile-drawer-close" type="button" aria-label="Đóng menu"></button>
-    </div>
-    <nav class="mobile-nav-list" id="mobile-nav-list"></nav>
-  </aside>
 
   <main id="app-main" class="app-main" tabindex="-1" aria-live="polite"></main>
 
@@ -86,7 +74,8 @@
     <div class="footer-inner">
       <div class="footer-grid">
         <div class="footer-brand-col">
-          <div class="footer-brand" id="footer-brand-name">Music Hub</div>
+          <img id="footer-logo-img" class="footer-logo-img" src="/assets/logo-music-hub.png?v=39" alt="Music Hub">
+          <div class="footer-brand sr-only" id="footer-brand-name">Music Hub</div>
           <p class="footer-desc" id="footer-text">Music Hub - Không gian nghe nhạc trực tuyến dành cho mọi thiết bị.</p>
         </div>
         <div class="footer-col">
@@ -116,8 +105,8 @@
     </div>
   </footer>
 
-  <div class="player-dock" id="player-dock" role="region" aria-label="Trình phát nhạc">
-    <audio id="audio-el" preload="auto" playsinline webkit-playsinline></audio>
+  <div class="player-dock" id="player-dock" hidden role="region" aria-label="Trình phát nhạc">
+    <audio id="audio-el" preload="auto" playsinline webkit-playsinline x-webkit-airplay="allow"></audio>
     <div class="player-progress-track" id="player-seek-wrap">
       <input type="range" id="player-seek" class="player-seek" min="0" max="100" value="0" step="0.1" aria-label="Tua thời gian phát">
     </div>
@@ -156,6 +145,6 @@
   <div id="sheet-root" class="sheet-root" hidden></div>
   <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="true"></div>
 
-  <script type="module" src="/js/main.js"></script>
+  <script type="module" src="/js/main.js?v=41"></script>
 </body>
 </html>

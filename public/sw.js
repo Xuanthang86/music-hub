@@ -1,7 +1,9 @@
-const CACHE_NAME = "mh-v28";
+const CACHE_NAME = "mh-v41";
 const SHELL = [
   "/",
   "/manifest.json",
+  "/assets/logo-music-hub.png",
+  "/assets/logo-mark.png",
   "/css/tokens.css",
   "/css/layout.css",
   "/css/components.css",

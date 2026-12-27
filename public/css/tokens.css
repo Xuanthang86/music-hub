@@ -1,31 +1,38 @@
 :root {
   color-scheme: light;
 
-  /* Surfaces (clean bright light theme) */
-  --bg: #f6f8fa;
+  /* Surfaces (clean bright light theme derived from Music Hub logo) */
+  --bg: #f5f8fc;
   --surface: #ffffff;
-  --surface-subtle: #edf2f6;
-  --surface-hover: #f3f7fa;
-  --line: #d6e0e8;
-  --line-strong: #bcc8d4;
+  --surface-subtle: #edf2fa;
+  --surface-hover: #f2f6fd;
+  --line: #d6e0f0;
+  --line-strong: #bac9e2;
 
-  /* Light, basic standout Header / Footer surfaces (high contrast) */
-  --chrome-bg: #e8f3f7;
-  --chrome-bg-deep: #e8f3f7;
-  --chrome-ink: #0b1f29;
-  --chrome-muted: #1e3a48;
-  --chrome-line: #a9cad6;
-  --chrome-accent: #086575;
+  /* Brand logo palette (Royal Blue, Deep Navy, Warm Gold) */
+  --brand-navy: #061c47;
+  --brand-blue: #0052cc;
+  --brand-gold: #f59e0b;
+  --brand-gold-soft: #fff6e0;
+  --brand-gold-ink: #8a5200;
+
+  /* Header / Footer surfaces harmonized with logo blue & gold */
+  --chrome-bg: #eef4fc;
+  --chrome-bg-deep: #eef4fc;
+  --chrome-ink: #061c47;
+  --chrome-muted: #1e3a6e;
+  --chrome-line: #b6cbed;
+  --chrome-accent: #0047b3;
 
   /* Typography colors (WCAG AA >= 4.5:1 on white & --bg) */
-  --ink: #0f172a;
-  --ink-secondary: #334155;
-  --ink-muted: #526071;
+  --ink: #061c47;
+  --ink-secondary: #263b61;
+  --ink-muted: #4b5e80;
 
-  /* Accent (10% budget: vibrant refined ocean teal) */
-  --accent: #0c7a8a;
-  --accent-hover: #085d6a;
-  --accent-soft: #e0f3f6;
+  /* Accent (Royal Blue from Music Hub logo) */
+  --accent: #0052cc;
+  --accent-hover: #003d99;
+  --accent-soft: #e6f0ff;
   --accent-ink: #ffffff;
 
   /* Semantic state colors (always paired with explicit text labels) */
@@ -49,10 +56,10 @@
   --player-h: 72px;
   --container-w: 1240px;
 
-  /* Subtle single-level shadows */
-  --shadow-sm: 0 2px 8px rgba(15, 53, 64, 0.05);
-  --shadow-md: 0 12px 32px rgba(15, 53, 64, 0.12);
-  --shadow-dock: 0 -6px 24px rgba(15, 53, 64, 0.08);
+  /* Subtle single-level shadows tinted to brand navy */
+  --shadow-sm: 0 2px 8px rgba(6, 28, 71, 0.06);
+  --shadow-md: 0 12px 32px rgba(6, 28, 71, 0.14);
+  --shadow-dock: 0 -6px 24px rgba(6, 28, 71, 0.09);
 
   /* Motion */
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
@@ -84,8 +91,12 @@ body {
   font-family: var(--font-body);
   font-size: 15px;
   line-height: 1.62;
-  padding-bottom: calc(var(--player-h) + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
   overflow-x: hidden;
+}
+
+body.has-player {
+  padding-bottom: calc(var(--player-h) + env(safe-area-inset-bottom));
 }
 
 h1, h2, h3, h4 {
