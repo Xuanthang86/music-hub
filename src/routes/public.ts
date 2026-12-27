@@ -1,3 +1,4 @@
+import { ensureCatalogIngestionSchema } from "../lib/catalog-ingestion.ts";
 import {
   SONG_COLS,
   checkRateLimit,
@@ -192,6 +193,7 @@ export async function handlePublicRoutes(
   }
 
   if (path === "home" && method === "GET") {
+    await ensureCatalogIngestionSchema(db);
     await ensureOfficialYouTubeCatalog(db);
     await ensureOfficialYouTubeCatalogV3(db);
     const [stats, recentSongs, topSongs, artists, albums, genres, playlists] = await Promise.all([
