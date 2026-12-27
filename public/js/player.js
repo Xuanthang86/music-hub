@@ -383,6 +383,13 @@ export function createPlayer(app) {
         events: {
           onReady: () => {
             state.ytReady = true;
+            // Permit the official YouTube iframe to expose browser-native PiP controls
+            // where the browser, OS and embedded video allow it.
+            const iframe = state.ytPlayer?.getIframe?.();
+            if (iframe) {
+              iframe.setAttribute("allow", "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share");
+              iframe.setAttribute("allowfullscreen", "");
+            }
             applyVolumeToYt();
             const targetId = state.ytPendingId;
             if (targetId && targetId !== videoId) {
@@ -858,6 +865,12 @@ export function createPlayer(app) {
     if (!isYouTubeSong()) handleTrackEnded();
   });
 
+  // Persist position when the browser backgrounds or freezes the page.
+  // Deliberately do not pause on visibility changes: direct audio may continue in background.
+  window.addEventListener("pagehide", () => savePlaybackPos(true));
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") savePlaybackPos(true);
+  });
   window.addEventListener("beforeunload", () => savePlaybackPos(true));
 
   seekEl.addEventListener("input", () => {
@@ -914,6 +927,13 @@ export function createPlayer(app) {
     const handlers = [
       ["play", () => togglePlay()],
       ["pause", () => { if (isPlayingNow()) togglePlay(); }],
+      ["stop", () => {
+        audio.pause();
+        stopYouTube(false);
+        savePlaybackPos(true);
+        updateIcons();
+        if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
+      }],
       ["previoustrack", () => step(-1)],
       ["nexttrack", () => step(1)],
       [
