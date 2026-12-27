@@ -36,7 +36,7 @@ export async function ensureCatalogIngestionSchema(db: D1Database): Promise<void
   await db.prepare("CREATE INDEX IF NOT EXISTS catalog_candidates_status_idx ON catalog_candidates(status,discovered_at DESC)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS catalog_candidates_source_idx ON catalog_candidates(source_id,discovered_at DESC)").run();
 
-  const bootstrap = await db.prepare("SELECT value FROM settings WHERE key='catalog_ingestion_bootstrap_v2'").first<{value:string}>();
+  const bootstrap = await db.prepare("SELECT value FROM settings WHERE key='catalog_ingestion_bootstrap_v3'").first<{value:string}>();
   if (bootstrap?.value === "1") return;
 
   const defaults = [
@@ -73,7 +73,10 @@ export async function ensureCatalogIngestionSchema(db: D1Database): Promise<void
     ["HIEUTHUHAI Official Artist Channel","https://www.youtube.com/channel/UCe8b9jSSD-bNabF4hkNN5PQ"],
     ["Phương Mỹ Chi Official Artist Channel","https://www.youtube.com/channel/UCGRIV5jOtKyAibhjBdIndZQ"],
     ["Trúc Nhân Official Artist Channel","https://www.youtube.com/channel/UC9c3qUdRWmMic4-5yTjvCNA"],
-    ["ZuongZero Entertainment — Official Publisher","https://www.youtube.com/@zuongzeroentertainment"]
+    ["ZuongZero Entertainment — Official Publisher","https://www.youtube.com/@zuongzeroentertainment"],
+    ["Warner Music Vietnam","https://www.youtube.com/channel/UC_VmKwlkSgz9j-zbCxUXC2A"],
+    ["VIEENT Music","https://www.youtube.com/channel/UCPo6q5-3Di04uiaGtYkafmA"],
+    ["Universal Music Vietnam","https://www.youtube.com/channel/UCKFiF_01yPOFLXncHV2pX1Q"]
   ] as const;
   for (const [name,website] of initialSources) {
     await db.prepare("INSERT OR IGNORE INTO sources(name,website_url,default_license,default_license_url,verification_notes,trusted) VALUES(?,?,?,?,?,1)")
@@ -85,7 +88,10 @@ export async function ensureCatalogIngestionSchema(db: D1Database): Promise<void
     ["Sơn Tùng M-TP Official","UClyA28-01x4z60eWQ2kiNbA","Nhạc Việt Nam",0],
     ["HIEUTHUHAI","UCe8b9jSSD-bNabF4hkNN5PQ","Rap Việt",1],
     ["Phương Mỹ Chi","UCGRIV5jOtKyAibhjBdIndZQ","Nhạc Việt Nam",2],
-    ["Trúc Nhân","UC9c3qUdRWmMic4-5yTjvCNA","Nhạc Việt Nam",3]
+    ["Trúc Nhân","UC9c3qUdRWmMic4-5yTjvCNA","Nhạc Việt Nam",3],
+    ["Warner Music Vietnam","UC_VmKwlkSgz9j-zbCxUXC2A","Nhạc Việt Nam",5],
+    ["VIEENT Music","UCPo6q5-3Di04uiaGtYkafmA","Nhạc Việt Nam",6],
+    ["Universal Music Vietnam","UCKFiF_01yPOFLXncHV2pX1Q","Nhạc Việt Nam",7]
   ] as const;
   for (const [channelName,channelId,genre,sourceIndex] of feedSeeds) {
     const source = await db.prepare("SELECT id FROM sources WHERE name=?").bind(initialSources[sourceIndex][0]).first<{id:number}>();
@@ -118,7 +124,7 @@ export async function ensureCatalogIngestionSchema(db: D1Database): Promise<void
     }
   }
   await db.prepare("INSERT OR REPLACE INTO settings(key,value,description) VALUES(?,?,?)")
-    .bind("catalog_ingestion_bootstrap_v2","1","Danh mục nguồn, feed và thể loại khởi tạo cho hệ thống đồng bộ liên tục.").run();
+    .bind("catalog_ingestion_bootstrap_v3","1","Danh mục nguồn, feed và thể loại khởi tạo cho hệ thống đồng bộ liên tục.").run();
 }
 
 function decodeXml(value: string): string {
