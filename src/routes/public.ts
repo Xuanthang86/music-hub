@@ -7,7 +7,6 @@ import {
   isHttpsUrl,
   json,
   mimeFromImageKey,
-  fold,
   parseJsonBody,
 } from "../lib/helpers.ts";
 
