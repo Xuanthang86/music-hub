@@ -350,7 +350,11 @@ function serveStatic(req: http.IncomingMessage, res: http.ServerResponse) {
 
   const ext = path.extname(target).toLowerCase();
   const contentType = MIME_TYPES[ext] || "application/octet-stream";
-  const headers: http.OutgoingHttpHeaders = { "Content-Type": contentType };
+  const headers: http.OutgoingHttpHeaders = {
+    "Content-Type": contentType,
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+  };
   if (path.basename(target) === "sw.js") {
     headers["Cache-Control"] = "no-cache";
   }

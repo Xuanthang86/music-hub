@@ -1,6 +1,15 @@
 import { get } from "./api.js";
 import { createPlayer } from "./player.js";
-import { h, icon, openInstallModal, openReportModal } from "./ui.js";
+import {
+  clearAllDirty,
+  closeModal,
+  confirmDialog,
+  h,
+  hasUnsavedChanges,
+  icon,
+  openInstallModal,
+  openReportModal,
+} from "./ui.js";
 import { renderAdmin } from "./views/admin.js";
 import { renderHome } from "./views/home.js";
 import {
@@ -248,7 +257,32 @@ async function route() {
   }
 }
 
-window.addEventListener("hashchange", () => {
+let currentHash = location.hash || "#/";
+let suppressHashGuard = false;
+
+window.addEventListener("hashchange", async () => {
+  const nextHash = location.hash || "#/";
+  if (suppressHashGuard) {
+    suppressHashGuard = false;
+    return;
+  }
+  if (hasUnsavedChanges()) {
+    const ok = await confirmDialog(
+      "Chưa lưu thay đổi",
+      "Bạn có dữ liệu đang chỉnh sửa chưa được lưu. Bạn có chắc muốn rời khỏi trang này?",
+      "Rời trang",
+      true,
+      "Ở lại"
+    );
+    if (!ok) {
+      suppressHashGuard = true;
+      location.hash = currentHash;
+      return;
+    }
+    clearAllDirty();
+    closeModal();
+  }
+  currentHash = nextHash;
   closeDrawer();
   route();
   window.scrollTo({ top: 0 });

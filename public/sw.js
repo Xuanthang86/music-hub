@@ -1,4 +1,4 @@
-const CACHE_NAME = "mh-v12";
+const CACHE_NAME = "mh-v17";
 const SHELL = [
   "/",
   "/manifest.json",
@@ -13,7 +13,13 @@ const SHELL = [
   "/js/views/home.js",
   "/js/views/library.js",
   "/js/views/user.js",
-  "/js/views/admin.js"
+  "/js/views/admin.js",
+  "/js/views/admin/shared.js",
+  "/js/views/admin/dashboard.js",
+  "/js/views/admin/songs.js",
+  "/js/views/admin/moderation.js",
+  "/js/views/admin/catalog.js",
+  "/js/views/admin/system.js"
 ];
 
 self.addEventListener("install", (event) => {

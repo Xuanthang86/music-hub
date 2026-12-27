@@ -1,6 +1,7 @@
 import { del, get, patch, post } from "../api.js";
 import {
   artworkUrl,
+  clearDirty,
   closeModal,
   confirmDialog,
   emptyState,
@@ -13,9 +14,11 @@ import {
   openModal,
   passwordField,
   reqLabel,
+  requestCloseModal,
   safeImg,
   skeletonList,
   toast,
+  trackDirty,
 } from "../ui.js";
 import { renderTrackRow } from "./home.js";
 
@@ -28,12 +31,11 @@ function libraryTabs(active) {
   ];
   return h(
     "div",
-    { class: "tabs", role: "tablist" },
+    { class: "tabs tabs-even", role: "tablist" },
     ...tabs.map(([id, label, href]) =>
       h("a", {
         class: `tab-btn ${active === id ? "active" : ""}`,
         href,
-        style: "text-decoration:none;display:inline-flex;align-items:center",
         text: label,
       })
     )
@@ -89,7 +91,7 @@ export async function renderPlaylists(container, app) {
       h("div", { class: "field full" }, reqLabel("Tên playlist"), nameIn),
       h("div", { class: "field full" }, h("label", { text: "Mô tả" }), descIn),
       h("div", { class: "full" }, h("label", { class: "check-row" }, pubIn, "Cho phép chia sẻ công khai")),
-      h("div", { class: "form-actions full" }, h("button", { class: "btn", type: "button", onClick: closeModal, text: "Hủy" }), h("button", { class: "btn btn-primary", type: "submit", text: "Tạo playlist" }))
+      h("div", { class: "form-actions full" }, h("button", { class: "btn", type: "button", onClick: requestCloseModal, text: "Hủy" }), h("button", { class: "btn btn-primary", type: "submit", text: "Tạo playlist" }))
     );
     openModal("Tạo playlist mới", form);
   };
@@ -173,7 +175,7 @@ export async function renderPlaylistDetail(container, app, id) {
         h("div", { class: "field full" }, reqLabel("Tên playlist"), nameIn),
         h("div", { class: "field full" }, h("label", { text: "Mô tả" }), descIn),
         h("div", { class: "full" }, h("label", { class: "check-row" }, pubIn, "Hiển thị công khai")),
-        h("div", { class: "form-actions full" }, h("button", { class: "btn", type: "button", onClick: closeModal, text: "Hủy" }), h("button", { class: "btn btn-primary", type: "submit", text: "Lưu thay đổi" }))
+        h("div", { class: "form-actions full" }, h("button", { class: "btn", type: "button", onClick: requestCloseModal, text: "Hủy" }), h("button", { class: "btn btn-primary", type: "submit", text: "Lưu thay đổi" }))
       );
       openModal("Chỉnh sửa playlist", form);
     };
@@ -410,7 +412,7 @@ export async function renderAccount(container, app) {
         autocomplete: mode === "login" ? "current-password" : "new-password",
       });
       const nameIn = h("input", { class: "input", type: "text", maxlength: "80", placeholder: "Tên hiển thị của bạn" });
-      const btn = h("button", { class: "btn btn-primary", style: "width:100%", type: "submit", text: mode === "login" ? "Đăng nhập bằng email" : "Tạo tài khoản bằng email" });
+      const btn = h("button", { class: "btn btn-primary", style: "width:100%", type: "submit", text: mode === "login" ? "Đăng nhập" : "Tạo tài khoản" });
 
       const form = h(
         "form",
@@ -452,13 +454,13 @@ export async function renderAccount(container, app) {
           onClick: () => {
             if (!clientId) {
               openModal(
-                "Cấu hình đăng nhập bằng Google",
+                "Đăng nhập bằng Google",
                 h(
                   "div",
-                  { style: "display:flex;flex-direction:column;gap:12px" },
+                  { style: "display:flex;flex-direction:column;gap:14px" },
                   h("p", {
                     style: "font-size:14px;color:var(--ink-secondary);line-height:1.6",
-                    text: "Chức năng đăng nhập bằng Google đã sẵn sàng ở máy chủ nhưng chưa có mã GOOGLE_CLIENT_ID. Quản trị viên cần tạo OAuth Client ID (loại Web application) trên Google Cloud Console và thêm biến GOOGLE_CLIENT_ID vào cấu hình môi trường để kích hoạt.",
+                    text: "Tính năng đăng nhập bằng Google hiện đang được cập nhật và sẽ sớm hoạt động. Bạn vui lòng đăng nhập hoặc tạo tài khoản bằng email để tiếp tục sử dụng Music Hub.",
                   }),
                   h("div", { class: "form-actions" }, h("button", { class: "btn btn-primary btn-sm", type: "button", onClick: closeModal, text: "Đã hiểu" }))
                 )
@@ -538,6 +540,7 @@ export async function renderAccount(container, app) {
         e.preventDefault();
         try {
           await patch("me", { display_name: nameIn.value.trim() });
+          clearDirty(profileForm);
           await app.refreshUser();
           toast("Đã cập nhật hồ sơ", "ok");
         } catch (err) {
@@ -549,6 +552,7 @@ export async function renderAccount(container, app) {
     h("div", { class: "field" }, reqLabel("Tên hiển thị"), nameIn),
     h("button", { class: "btn btn-primary btn-sm", style: "width:fit-content", type: "submit", text: "Lưu thông tin" })
   );
+  trackDirty(profileForm);
 
   const { wrap: curPwWrap, input: curPw } = passwordField({ required: true, autocomplete: "current-password" });
   const { wrap: newPwWrap, input: newPw } = passwordField({ required: true, minlength: "8", autocomplete: "new-password" });
@@ -562,6 +566,7 @@ export async function renderAccount(container, app) {
           await post("me/password", { current_password: curPw.value, new_password: newPw.value });
           curPw.value = "";
           newPw.value = "";
+          clearDirty(pwForm);
           toast("Đã đổi mật khẩu thành công", "ok");
         } catch (err) {
           toast(err.message, "error");
@@ -572,6 +577,7 @@ export async function renderAccount(container, app) {
     h("div", { class: "field" }, reqLabel("Mật khẩu mới (từ 8 ký tự)"), newPwWrap),
     h("button", { class: "btn btn-sm", style: "width:fit-content", type: "submit", text: "Cập nhật mật khẩu" })
   );
+  trackDirty(pwForm);
 
   const claimSection = me.can_claim_admin
     ? h(

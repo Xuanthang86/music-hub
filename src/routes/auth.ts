@@ -68,7 +68,7 @@ export async function handleAuthRoutes(
   if (method === "POST" && path === "auth/google") {
     const clientId = (env.GOOGLE_CLIENT_ID || "").trim();
     if (!clientId) {
-      return fail("Đăng nhập bằng Google chưa được cấu hình (thiếu GOOGLE_CLIENT_ID).", 501);
+      return fail("Tính năng đăng nhập bằng Google hiện tạm thời chưa khả dụng. Vui lòng đăng nhập bằng email.", 501);
     }
     if (!(await checkRateLimit(db, req, "auth", 15))) {
       return fail("Thử quá nhiều lần, hãy đợi 10 phút", 429);
@@ -146,7 +146,9 @@ export async function handleAuthRoutes(
 
   if (path === "logout" && method === "POST") {
     await db.prepare("DELETE FROM sessions WHERE token=?").bind(sid ?? "").run();
-    return json({ ok: true }, 200, { "Set-Cookie": "sid=; Path=/; Max-Age=0" });
+    return json({ ok: true }, 200, {
+      "Set-Cookie": "sid=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0",
+    });
   }
 
   if (!me) return null;

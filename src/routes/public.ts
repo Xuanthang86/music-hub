@@ -393,7 +393,7 @@ export async function handlePublicRoutes(
       "Content-Type": s.mime,
       "Accept-Ranges": "bytes",
       "Content-Length": String(end - start + 1),
-      "Cache-Control": "private, no-store",
+      "Cache-Control": s.published ? "public, max-age=3600" : "private, no-store",
     };
     if (range) h["Content-Range"] = `bytes ${start}-${end}/${s.size}`;
     return new Response(method === "HEAD" ? null : (o.body as BodyInit), {

@@ -211,17 +211,91 @@ export function toast(message, type = "default") {
   }, 3400);
 }
 
-export function closeModal() {
+const dirtyForms = new Set();
+
+export function trackDirty(form) {
+  if (!form || form.dataset.dirtyTracked === "1") return form;
+  form.dataset.dirtyTracked = "1";
+  const onChange = (e) => {
+    const t = e.target;
+    if (!t || t.disabled || t.type === "search") return;
+    dirtyForms.add(form);
+  };
+  form.addEventListener("input", onChange);
+  form.addEventListener("change", onChange);
+  form.addEventListener("reset", () => dirtyForms.delete(form));
+  return form;
+}
+
+export function clearDirty(form) {
+  if (form) dirtyForms.delete(form);
+}
+
+export function clearAllDirty() {
+  dirtyForms.clear();
+}
+
+export function hasUnsavedChanges() {
+  for (const form of dirtyForms) {
+    if (!form.isConnected) dirtyForms.delete(form);
+  }
+  return dirtyForms.size > 0;
+}
+
+function getModalForms() {
   const root = document.getElementById("modal-root");
+  if (!root || root.hidden) return [];
+  return [...root.querySelectorAll("form")];
+}
+
+function isModalDirty() {
+  return getModalForms().some((f) => dirtyForms.has(f));
+}
+
+function ensureConfirmRoot() {
+  let root = document.getElementById("confirm-root");
+  if (!root) {
+    root = h("div", { id: "confirm-root", class: "modal-root confirm-layer", hidden: true });
+    document.body.appendChild(root);
+  }
+  return root;
+}
+
+function closeConfirmOverlay() {
+  const root = document.getElementById("confirm-root");
   if (!root) return;
   root.hidden = true;
   root.replaceChildren();
 }
 
+export function closeModal() {
+  const root = document.getElementById("modal-root");
+  if (!root) return;
+  for (const f of getModalForms()) dirtyForms.delete(f);
+  root.hidden = true;
+  root.replaceChildren();
+}
+
+let confirmOpen = false;
+export async function requestCloseModal() {
+  if (confirmOpen) return;
+  if (isModalDirty()) {
+    const ok = await confirmDialog(
+      "Chưa lưu thay đổi",
+      "Bạn có dữ liệu đang chỉnh sửa chưa được lưu. Bạn có chắc muốn đóng hộp thoại và hủy thay đổi?",
+      "Đóng & hủy",
+      true,
+      "Tiếp tục sửa"
+    );
+    if (!ok) return;
+  }
+  closeModal();
+}
+
 export function openModal(title, bodyNode, { wide = false } = {}) {
   const root = document.getElementById("modal-root");
   if (!root) return;
-  const closeBtn = h("button", { class: "icon-btn", type: "button", "aria-label": "Đóng hộp thoại", onClick: closeModal }, icon("close"));
+  const closeBtn = h("button", { class: "icon-btn", type: "button", "aria-label": "Đóng hộp thoại", onClick: requestCloseModal }, icon("close"));
   const card = h(
     "div",
     { class: `modal-card ${wide ? "wide" : ""}`, role: "dialog", "aria-modal": "true", "aria-label": title },
@@ -231,39 +305,88 @@ export function openModal(title, bodyNode, { wide = false } = {}) {
   root.replaceChildren(card);
   root.hidden = false;
   root.onclick = (e) => {
-    if (e.target === root) closeModal();
+    if (e.target === root) requestCloseModal();
   };
+  for (const f of root.querySelectorAll("form")) {
+    trackDirty(f);
+  }
   closeBtn.focus();
 }
 
-export function confirmDialog(title, message, confirmLabel = "Xác nhận", danger = false) {
+export function confirmDialog(
+  title,
+  message,
+  confirmLabel = "Xác nhận",
+  danger = false,
+  cancelLabel = "Hủy"
+) {
   return new Promise((resolve) => {
+    const root = ensureConfirmRoot();
     let settled = false;
+    confirmOpen = true;
     const finish = (val) => {
       if (settled) return;
       settled = true;
-      closeModal();
+      confirmOpen = false;
+      document.removeEventListener("keydown", onEsc, true);
+      closeConfirmOverlay();
       resolve(val);
     };
-    const body = h(
+    const onEsc = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        finish(false);
+      }
+    };
+    const cancelBtn = h("button", { class: "btn", type: "button", onClick: () => finish(false), text: cancelLabel });
+    const okBtn = h("button", {
+      class: `btn ${danger ? "btn-danger" : "btn-primary"}`,
+      type: "button",
+      onClick: () => finish(true),
+      text: confirmLabel,
+    });
+    const card = h(
       "div",
-      null,
-      h("p", { style: "color:var(--ink-secondary);line-height:1.6", text: message }),
+      { class: "modal-card", role: "alertdialog", "aria-modal": "true", "aria-label": title },
       h(
         "div",
-        { class: "form-actions" },
-        h("button", { class: "btn", type: "button", onClick: () => finish(false), text: "Hủy" }),
-        h("button", {
-          class: `btn ${danger ? "btn-danger" : "btn-primary"}`,
-          type: "button",
-          onClick: () => finish(true),
-          text: confirmLabel,
-        })
+        { class: "modal-head" },
+        h("h2", { class: "modal-title", text: title }),
+        h("button", { class: "icon-btn", type: "button", "aria-label": "Đóng", onClick: () => finish(false) }, icon("close"))
+      ),
+      h(
+        "div",
+        { class: "modal-body" },
+        h("p", { style: "color:var(--ink-secondary);line-height:1.6", text: message }),
+        h("div", { class: "form-actions" }, cancelBtn, okBtn)
       )
     );
-    openModal(title, body);
+    root.replaceChildren(card);
+    root.hidden = false;
+    root.onclick = (e) => {
+      if (e.target === root) finish(false);
+    };
+    document.addEventListener("keydown", onEsc, true);
+    cancelBtn.focus();
   });
 }
+
+window.addEventListener("beforeunload", (e) => {
+  if (hasUnsavedChanges()) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
+
+window.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || confirmOpen) return;
+  const root = document.getElementById("modal-root");
+  if (root && !root.hidden) {
+    e.preventDefault();
+    requestCloseModal();
+  }
+});
 
 export function emptyState(title, message, actionNode = null) {
   return h(
@@ -462,7 +585,7 @@ export function openReportModal(song = null, app = null) {
     h(
       "div",
       { class: "form-actions full" },
-      h("button", { class: "btn", type: "button", onClick: closeModal, text: "Hủy" }),
+      h("button", { class: "btn", type: "button", onClick: requestCloseModal, text: "Hủy" }),
       submitBtn
     )
   );

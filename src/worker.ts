@@ -39,10 +39,23 @@ async function api(req: Request, env: Env): Promise<Response> {
   return fail("Không tìm thấy đường dẫn API", 404);
 }
 
+function withSecurityHeaders(res: Response): Response {
+  const headers = new Headers(res.headers);
+  if (!headers.has("X-Content-Type-Options")) headers.set("X-Content-Type-Options", "nosniff");
+  if (!headers.has("Referrer-Policy")) headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  return new Response(res.body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers,
+  });
+}
+
 export default {
   fetch: (req: Request, env: Env) =>
-    api(req, env).catch((e) => {
-      console.error(e);
-      return fail("Lỗi máy chủ hoặc dữ liệu không hợp lệ", 500);
-    }),
+    api(req, env)
+      .then(withSecurityHeaders)
+      .catch((e) => {
+        console.error(e);
+        return withSecurityHeaders(fail("Lỗi máy chủ hoặc dữ liệu không hợp lệ", 500));
+      }),
 };

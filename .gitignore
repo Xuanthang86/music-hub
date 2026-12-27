@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Runtime database, uploaded media & local state
+.data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+
+# Secrets & local environment files
+.env
+.env.*
+!.env.example
+.dev.vars
+
+# Cloudflare Wrangler local cache
+.wrangler/
+
+# Build & logs
+dist/
+*.log
+.DS_Store
+Thumbs.db
