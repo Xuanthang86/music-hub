@@ -200,6 +200,39 @@ export function metaLine(parts) {
   return nodes;
 }
 
+export function metaTags(parts) {
+  return parts
+    .filter((p) => p !== null && p !== undefined && String(p).trim() !== "")
+    .map((part) => (part instanceof Node ? part : h("span", { text: String(part) })));
+}
+
+export function searchField(inputEl, onClear = null) {
+  const clearBtn = h(
+    "button",
+    {
+      class: "search-clear",
+      type: "button",
+      "aria-label": "Xóa nội dung tìm kiếm",
+      title: "Xóa tìm kiếm",
+      hidden: !inputEl.value.length,
+      onClick: () => {
+        inputEl.value = "";
+        clearBtn.hidden = true;
+        inputEl.focus();
+        if (typeof onClear === "function") onClear();
+        else inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+      },
+    },
+    icon("close")
+  );
+  const sync = () => {
+    clearBtn.hidden = !inputEl.value.length;
+  };
+  inputEl.addEventListener("input", sync);
+  inputEl.addEventListener("change", sync);
+  return h("div", { class: "search-wrap" }, icon("search"), inputEl, clearBtn);
+}
+
 export function toast(message, type = "default") {
   const root = document.getElementById("toast-root");
   if (!root) return;

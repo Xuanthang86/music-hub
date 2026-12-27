@@ -5,7 +5,7 @@ import {
   formatDuration,
   h,
   icon,
-  metaLine,
+  metaTags,
   openAddToPlaylistModal,
   openModal,
   openReportModal,
@@ -37,12 +37,12 @@ export function renderTrackRow(song, list, index, app, opts = {}) {
     onClick: () => openSongDetailModal(song.id, list, index, app),
   });
 
-  const metaParts = [song.artist];
-  if (song.genre) metaParts.push(song.genre);
-  if (song.source_type === "youtube") metaParts.push("YouTube");
-  else if (song.license) metaParts.push(song.license);
-  if (song.duration > 0) metaParts.push(formatDuration(song.duration));
-  if (opts.extraMeta) metaParts.push(opts.extraMeta);
+  const tagParts = [];
+  if (song.genre) tagParts.push(song.genre);
+  if (song.source_type === "youtube") tagParts.push("YouTube");
+  else if (song.license) tagParts.push(song.license);
+  if (song.duration > 0) tagParts.push(formatDuration(song.duration));
+  if (opts.extraMeta) tagParts.push(opts.extraMeta);
 
   const favBtn = h(
     "button",
@@ -116,7 +116,13 @@ export function renderTrackRow(song, list, index, app, opts = {}) {
     "div",
     { class: `track-row ${isPlaying ? "is-playing" : ""}`, "data-song-id": String(song.id) },
     artBtn,
-    h("div", { class: "track-main" }, titleBtn, h("div", { class: "track-meta" }, metaLine(metaParts))),
+    h(
+      "div",
+      { class: "track-main" },
+      titleBtn,
+      song.artist ? h("div", { class: "track-artist", text: song.artist }) : null,
+      tagParts.length ? h("div", { class: "track-meta track-meta-tags" }, metaTags(tagParts)) : null
+    ),
     actions
   );
 }
@@ -141,10 +147,11 @@ export function openSongDetailModal(songId, list, index, app) {
             "div",
             { style: "flex:1;min-width:200px;display:flex;flex-direction:column;gap:8px" },
             h("h3", { style: "font-size:22px", text: song.title }),
-            h("div", { class: "track-meta" }, metaLine([
-              song.artist,
+            song.artist ? h("div", { class: "track-artist", text: song.artist }) : null,
+            h("div", { class: "track-meta track-meta-tags" }, metaTags([
               song.album_title || null,
               song.genre || null,
+              song.source_type === "youtube" ? "YouTube" : null,
               song.duration > 0 ? formatDuration(song.duration) : null,
               `${song.play_count || 0} lượt nghe`,
             ])),
@@ -206,7 +213,15 @@ export async function renderHome(container, app) {
     return;
   }
 
-  const { stats, recent_songs, top_songs, artists, albums, genres, playlists } = data;
+  const {
+    stats = {},
+    recent_songs = [],
+    top_songs = [],
+    artists = [],
+    albums = [],
+    genres = [],
+    playlists = [],
+  } = data || {};
   let activeFeed = "recent";
 
   const hero = h(

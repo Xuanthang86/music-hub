@@ -8,6 +8,7 @@ import {
   icon,
   paginationBar,
   reqLabel,
+  searchField,
   skeletonList,
   toast,
   trackDirty,
@@ -109,7 +110,7 @@ export async function viewUsers({ body, actionSlot, app }) {
   roleSel.addEventListener("change", () => { state.role = roleSel.value; state.page = 0; load(); });
   statusSel.addEventListener("change", () => { state.status = statusSel.value; state.page = 0; load(); });
 
-  body.replaceChildren(h("div", { class: "toolbar" }, h("div", { class: "search-wrap" }, icon("search"), searchIn), roleSel, statusSel), host);
+  body.replaceChildren(h("div", { class: "toolbar" }, searchField(searchIn, () => { clearTimeout(t); state.q = ""; state.page = 0; load(); }), roleSel, statusSel), host);
   await load();
 }
 
@@ -172,7 +173,7 @@ export async function viewAudit({ body, actionSlot }) {
   searchIn.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { state.q = searchIn.value.trim(); state.page = 0; load(); }, 250); });
   entitySel.addEventListener("change", () => { state.entity = entitySel.value; state.page = 0; load(); });
 
-  body.replaceChildren(h("div", { class: "toolbar" }, h("div", { class: "search-wrap" }, icon("search"), searchIn), entitySel), host);
+  body.replaceChildren(h("div", { class: "toolbar" }, searchField(searchIn, () => { clearTimeout(t); state.q = ""; state.page = 0; load(); }), entitySel), host);
   await load();
 }
 

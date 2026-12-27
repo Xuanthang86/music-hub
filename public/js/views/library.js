@@ -9,6 +9,7 @@ import {
   paginationBar,
   safeImg,
   safeUrl,
+  searchField,
   skeletonList,
 } from "../ui.js";
 import { renderTrackRow } from "./home.js";
@@ -98,6 +99,7 @@ export async function renderExplore(container, app, queryParams) {
           state.sort = "newest";
           state.page = 0;
           searchInput.value = "";
+          searchInput.dispatchEvent(new Event("change"));
           genreSelect.value = "";
           artistSelect.value = "";
           sortSelect.value = "newest";
@@ -126,7 +128,12 @@ export async function renderExplore(container, app, queryParams) {
   const toolbar = h(
     "div",
     { class: "toolbar" },
-    h("div", { class: "search-wrap" }, icon("search"), searchInput),
+    searchField(searchInput, () => {
+      clearTimeout(debounce);
+      state.q = "";
+      state.page = 0;
+      load();
+    }),
     sortSelect,
     filterToggle
   );
@@ -240,7 +247,7 @@ export async function renderArtists(container, app) {
       { class: "page-head" },
       h("div", null, h("h1", { class: "page-title", text: "Nghệ sĩ" }), h("p", { class: "page-subtitle", text: "Danh mục tác giả và nghệ sĩ đã phát hành tác phẩm có giấy phép." }))
     ),
-    h("div", { class: "toolbar" }, h("div", { class: "search-wrap" }, icon("search"), searchInput)),
+    h("div", { class: "toolbar" }, searchField(searchInput, () => { clearTimeout(timer); load(""); })),
     listWrap
   );
   await load();
@@ -354,7 +361,7 @@ export async function renderAlbums(container, app) {
       { class: "page-head" },
       h("div", null, h("h1", { class: "page-title", text: "Album" }), h("p", { class: "page-subtitle", text: "Tuyển tập bài hát theo chủ đề và nghệ sĩ." }))
     ),
-    h("div", { class: "toolbar" }, h("div", { class: "search-wrap" }, icon("search"), searchInput)),
+    h("div", { class: "toolbar" }, searchField(searchInput, () => { clearTimeout(timer); load(""); })),
     listWrap
   );
   await load();

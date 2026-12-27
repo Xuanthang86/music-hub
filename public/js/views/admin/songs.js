@@ -11,6 +11,7 @@ import {
   paginationBar,
   reqLabel,
   requestCloseModal,
+  searchField,
   skeletonList,
   statusLabelAI,
   statusLabelRights,
@@ -289,7 +290,14 @@ export async function viewSongs({ body, actionSlot, app }) {
   sortSel.addEventListener("change", () => { state.sort = sortSel.value; state.page = 0; load(); });
 
   body.replaceChildren(
-    h("div", { class: "toolbar" }, h("div", { class: "search-wrap" }, icon("search"), searchIn), statusSel, aiSel, sortSel),
+    h(
+      "div",
+      { class: "toolbar" },
+      searchField(searchIn, () => { clearTimeout(t); state.q = ""; state.page = 0; load(); }),
+      statusSel,
+      aiSel,
+      sortSel
+    ),
     tableHost
   );
   await load();

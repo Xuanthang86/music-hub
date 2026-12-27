@@ -11,6 +11,7 @@ import {
   h,
   icon,
   metaLine,
+  metaTags,
   openModal,
   passwordField,
   reqLabel,
@@ -377,7 +378,17 @@ export function renderQueuePage(container, app) {
               "div",
               { class: "track-main" },
               h("button", { class: "track-title-btn", type: "button", onClick: () => { app.player.playAt(i); draw(); }, text: s.title }),
-              h("div", { class: "track-meta", text: `${s.artist} · ${formatDuration(s.duration)}${i === at ? " · Đang phát" : ""}` })
+              s.artist ? h("div", { class: "track-artist", text: s.artist }) : null,
+              h(
+                "div",
+                { class: "track-meta track-meta-tags" },
+                metaTags([
+                  s.genre || null,
+                  s.source_type === "youtube" ? "YouTube" : null,
+                  s.duration > 0 ? formatDuration(s.duration) : null,
+                  i === at ? "Đang phát" : null,
+                ])
+              )
             ),
             h(
               "div",

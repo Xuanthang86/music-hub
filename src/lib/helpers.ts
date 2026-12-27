@@ -272,3 +272,21 @@ export async function parseJsonBody<T>(req: Request): Promise<T | null> {
     return null;
   }
 }
+
+export async function ensureMissingColumns(db: D1Database): Promise<void> {
+  const stmts = [
+    "ALTER TABLE songs ADD COLUMN source_type TEXT NOT NULL DEFAULT 'audio' CHECK(source_type IN('audio','youtube'))",
+    "ALTER TABLE songs ADD COLUMN youtube_id TEXT NOT NULL DEFAULT ''",
+    "CREATE INDEX IF NOT EXISTS songs_source_type_idx ON songs(source_type, published)",
+    "ALTER TABLE artists ADD COLUMN avatar_url TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE albums ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''",
+  ];
+  for (const sql of stmts) {
+    try {
+      await db.prepare(sql).run();
+    } catch {
+      // ignore duplicate column or already-present index
+    }
+  }
+}
+

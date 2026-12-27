@@ -1,5 +1,5 @@
 import { post } from "./api.js";
-import { artworkUrl, confirmDialog, formatDuration, h, icon, safeImg, toast } from "./ui.js";
+import { artworkUrl, confirmDialog, formatDuration, h, icon, metaTags, safeImg, toast } from "./ui.js";
 
 const MODE_ORDER = ["queue", "all", "one", "single"];
 const MODE_LABEL = {
@@ -83,7 +83,7 @@ export function createPlayer(app) {
     class: "yt-stage-btn",
     type: "button",
     "aria-label": "Thu gọn khung video",
-    title: "Thu gọn / Mở rộng",
+    title: "Thu gọn khung video",
     text: "Thu gọn",
   });
   const ytCloseBtn = h("button", {
@@ -143,8 +143,9 @@ export function createPlayer(app) {
   ytToggleBtn.onclick = () => {
     state.ytMinimized = !state.ytMinimized;
     ytStage.classList.toggle("is-mini", state.ytMinimized);
-    ytToggleBtn.textContent = state.ytMinimized ? "Mở rộng" : "Thu gọn";
-    ytToggleBtn.setAttribute("aria-label", state.ytMinimized ? "Mở rộng khung video" : "Thu gọn khung video");
+    ytToggleBtn.textContent = state.ytMinimized ? "Mở video" : "Thu gọn";
+    ytToggleBtn.setAttribute("aria-label", state.ytMinimized ? "Mở khung video" : "Thu gọn khung video");
+    ytToggleBtn.title = state.ytMinimized ? "Mở khung video" : "Thu gọn khung video";
   };
   ytCloseBtn.onclick = () => {
     stopYouTube(true);
@@ -248,7 +249,7 @@ export function createPlayer(app) {
       return;
     }
     titleEl.textContent = song.title;
-    artistEl.textContent = isYouTubeSong(song) ? `${song.artist} · YouTube` : song.artist;
+    artistEl.textContent = song.artist || "";
     ytTitleEl.textContent = `${song.title} — ${song.artist}`;
     const cover = artworkUrl(song);
     coverWrap.replaceChildren(safeImg(cover, song.title));
@@ -704,7 +705,16 @@ export function createPlayer(app) {
                 "div",
                 { class: "track-main" },
                 h("button", { class: "track-title-btn", type: "button", onClick: () => { playAt(i); render(); }, text: s.title }),
-                h("div", { class: "track-meta", text: `${s.artist}${isYouTubeSong(s) ? " · YouTube" : ""}${s.duration > 0 ? ` · ${formatDuration(s.duration)}` : ""}` })
+                s.artist ? h("div", { class: "track-artist", text: s.artist }) : null,
+                h(
+                  "div",
+                  { class: "track-meta track-meta-tags" },
+                  metaTags([
+                    s.genre || null,
+                    isYouTubeSong(s) ? "YouTube" : null,
+                    s.duration > 0 ? formatDuration(s.duration) : null,
+                  ])
+                )
               ),
               h(
                 "div",

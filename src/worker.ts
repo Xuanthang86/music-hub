@@ -1,4 +1,4 @@
-import { fail } from "./lib/helpers.ts";
+import { ensureMissingColumns, fail } from "./lib/helpers.ts";
 import { handleAdminRoutes } from "./routes/admin.ts";
 import { handleAuthRoutes } from "./routes/auth.ts";
 import { handlePublicRoutes } from "./routes/public.ts";
@@ -50,12 +50,31 @@ function withSecurityHeaders(res: Response): Response {
   });
 }
 
+function isMissingColumnError(e: unknown): boolean {
+  const msg = e instanceof Error ? e.message : String(e ?? "");
+  return /no such column/i.test(msg);
+}
+
+async function handleWithRecovery(req: Request, env: Env): Promise<Response> {
+  const retryReq = req.method === "GET" || req.method === "HEAD" ? req.clone() : null;
+  try {
+    return withSecurityHeaders(await api(req, env));
+  } catch (e) {
+    if (isMissingColumnError(e) && retryReq) {
+      try {
+        await ensureMissingColumns(env.DB);
+        return withSecurityHeaders(await api(retryReq, env));
+      } catch (retryErr) {
+        console.error(retryErr);
+      }
+    } else {
+      console.error(e);
+    }
+    return withSecurityHeaders(fail("Lỗi máy chủ hoặc dữ liệu không hợp lệ", 500));
+  }
+}
+
 export default {
-  fetch: (req: Request, env: Env) =>
-    api(req, env)
-      .then(withSecurityHeaders)
-      .catch((e) => {
-        console.error(e);
-        return withSecurityHeaders(fail("Lỗi máy chủ hoặc dữ liệu không hợp lệ", 500));
-      }),
+  fetch: (req: Request, env: Env) => handleWithRecovery(req, env),
 };
+
