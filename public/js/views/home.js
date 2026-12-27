@@ -310,7 +310,7 @@ export async function renderHome(container, app) {
         },
         safeImg(artworkUrl(song), song.title),
         h("span", { class: "youtube-thumb-play" }, icon("play", true)),
-        h("span", { class: "youtube-thumb-source", text: "VIDEO" })
+        h("span", { class: "youtube-thumb-source", text: song.source_type === "youtube" ? "VIDEO" : "AUDIO" })
       );
       return h(
         "article",
@@ -325,7 +325,7 @@ export async function renderHome(container, app) {
             { class: "youtube-video-text" },
             h("button", { class: "youtube-video-title", type: "button", text: song.title, onClick: () => app.player.playList(list, index) }),
             h("div", { class: "youtube-video-artist", text: song.artist || "Nghệ sĩ Việt Nam" }),
-            h("div", { class: "youtube-video-meta", text: `${Number(song.play_count || 0).toLocaleString("vi-VN")} lượt nghe · YouTube chính thức` })
+            h("div", { class: "youtube-video-meta", text: `${Number(song.play_count || 0).toLocaleString("vi-VN")} lượt nghe · ${song.source_type === "youtube" ? "YouTube" : "Audio"}` })
           ),
           h("button", {
             class: "youtube-video-more",
