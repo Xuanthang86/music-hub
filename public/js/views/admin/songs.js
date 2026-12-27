@@ -219,7 +219,7 @@ export async function viewSongs({ body, actionSlot, app }) {
         emptyState(
           "Chưa có bài hát phù hợp",
           "Thêm Audio trực tiếp hoặc video YouTube chính thức kèm thông tin nguồn và quyền sử dụng để bắt đầu kiểm duyệt.",
-          h("button", { class: "btn btn-primary btn-sm", type: "button", onClick: () => openSongForm(null), text: "Thêm video YouTube" })
+          h("button", { class: "btn btn-primary btn-sm", type: "button", onClick: () => openSongForm(null), text: "Thêm bài hát" })
         )
       );
       return;
@@ -241,7 +241,7 @@ export async function viewSongs({ body, actionSlot, app }) {
           h("td", null, statusSpan(statusLabelRights(s.rights_status)), h("div", { class: "table-sub", text: statusLabelAI(s.ai_status).text })),
           h("td", null, s.license, h("div", { class: "table-sub", text: s.published ? "Công khai" : "Chưa công khai" })),
           h("td", { class: "num", text: `${s.play_count || 0}` }),
-          h("td", { class: "num", text: `${formatDuration(s.duration)} · ${formatBytes(s.size)}` }),
+          h("td", { class: "num", text: formatDuration(s.duration) }),
           h(
             "td",
             null,
@@ -255,7 +255,7 @@ export async function viewSongs({ body, actionSlot, app }) {
                 class: "btn btn-sm btn-danger",
                 type: "button",
                 onClick: async () => {
-                  if (!(await confirmDialog("Xóa bài hát", `Xóa vĩnh viễn "${s.title}" và tệp âm thanh trên bộ nhớ lưu trữ?`, "Xóa", true))) return;
+                  if (!(await confirmDialog("Xóa bài hát", `Xóa "${s.title}" khỏi thư viện Music Hub?`, "Xóa", true))) return;
                   try {
                     await del(`admin/songs/${s.id}`);
                     toast("Đã xóa bài hát", "ok");
@@ -282,7 +282,7 @@ export async function viewSongs({ body, actionSlot, app }) {
           h(
             "thead",
             null,
-            h("tr", null, h("th", { text: "Bài hát" }), h("th", { text: "Kiểm duyệt" }), h("th", { text: "Giấy phép" }), h("th", { class: "num", text: "Lượt nghe" }), h("th", { class: "num", text: "Thời lượng / dung lượng" }), h("th", { style: "text-align:right", text: "Thao tác" }))
+            h("tr", null, h("th", { text: "Bài hát" }), h("th", { text: "Kiểm duyệt" }), h("th", { text: "Giấy phép" }), h("th", { class: "num", text: "Lượt nghe" }), h("th", { class: "num", text: "Thời lượng" }), h("th", { style: "text-align:right", text: "Thao tác" }))
           ),
           tbody
         )
