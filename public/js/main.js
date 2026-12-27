@@ -345,8 +345,9 @@ async function route() {
   } else if (parts[0] === "explore" || parts[0] === "songs") {
     const g = queryParams.get("genre") || "";
     const s = queryParams.get("sort") || "";
+    const src = queryParams.get("source") || "";
     const chip =
-      g === "Nhạc tổng hợp" ? "podcast" : s === "newest" ? "live" : g ? "more" : "music";
+      src === "audio" ? "audio" : g === "Nhạc tổng hợp" ? "podcast" : s === "newest" ? "live" : g ? "more" : "music";
     setActiveNav("explore", chip);
     await renderExplore(mainEl, app, queryParams);
   } else if (parts[0] === "artists" && parts[1]) {

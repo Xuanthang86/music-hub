@@ -98,6 +98,19 @@ export function reqLabel(text) {
 export function icon(name, filled = false) {
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
+  if (name === "more") {
+    svg.setAttribute("fill", "currentColor");
+    svg.setAttribute("stroke", "none");
+    svg.setAttribute("aria-hidden", "true");
+    for (const cy of ["5", "12", "19"]) {
+      const c = document.createElementNS(SVG_NS, "circle");
+      c.setAttribute("cx", "12");
+      c.setAttribute("cy", cy);
+      c.setAttribute("r", "2.15");
+      svg.appendChild(c);
+    }
+    return svg;
+  }
   svg.setAttribute("fill", filled ? "currentColor" : "none");
   svg.setAttribute("stroke", "currentColor");
   svg.setAttribute("stroke-width", "1.9");
@@ -154,7 +167,7 @@ export function artworkUrl(item, fallback = "/assets/artwork-acoustic.jpg") {
   if (external) return external;
   for (const key of [item.cover_key, item.album_cover_key, item.avatar_key]) {
     if (!key) continue;
-    if (/^https:\/\//i.test(key)) return safeUrl(key) || fallback;
+    if (/^https:\/\//i.test(key) || String(key).startsWith("/assets/")) return safeUrl(key) || fallback;
     return `/api/media/${encodeURIComponent(key)}`;
   }
   if (item.source_type === "youtube" && /^[a-zA-Z0-9_-]{11}$/.test(item.youtube_id || "")) return `https://i.ytimg.com/vi/${item.youtube_id}/hqdefault.jpg`;
@@ -177,8 +190,10 @@ export function safeImg(src, alt, fallback = "/assets/artwork-acoustic.jpg") {
 export function formatDuration(seconds) {
   const s = Math.max(0, Math.floor(Number(seconds) || 0));
   if (!s) return "—";
-  const m = Math.floor(s / 60);
+  const hrs = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
   const r = s % 60;
+  if (hrs > 0) return `${hrs}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
   return `${m}:${String(r).padStart(2, "0")}`;
 }
 

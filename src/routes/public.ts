@@ -450,12 +450,13 @@ export async function handlePublicRoutes(
         .prepare(
           `SELECT
             (SELECT COUNT(*) FROM songs WHERE published=1) AS songs,
+            (SELECT COUNT(*) FROM songs WHERE published=1 AND source_type='audio') AS audio_songs,
             (SELECT COUNT(DISTINCT artist) FROM songs WHERE published=1) AS artists,
             (SELECT COUNT(*) FROM albums) AS albums,
             (SELECT COUNT(*) FROM playlists WHERE public=1) AS playlists,
             (SELECT COALESCE(SUM(play_count),0) FROM songs WHERE published=1) AS plays`
         )
-        .first<{ songs: number; artists: number; albums: number; playlists: number; plays: number }>(),
+        .first<{ songs: number; audio_songs: number; artists: number; albums: number; playlists: number; plays: number }>(),
       db
         .prepare(
           `SELECT ${SONG_COLS} FROM songs s LEFT JOIN albums a ON a.id=s.album_id WHERE s.published=1 ORDER BY s.id DESC LIMIT 120`
@@ -544,6 +545,8 @@ export async function handlePublicRoutes(
     const artistId = Number(g("artist_id")) || 0;
     const albumId = Number(g("album_id")) || 0;
     const genre = g("genre").slice(0, 80);
+    const sourceRaw = g("source");
+    const sourceType = sourceRaw === "audio" || sourceRaw === "youtube" ? sourceRaw : "";
     const sort = g("sort");
     const limit = Math.max(1, Math.min(120, Number(g("limit")) || 20));
     const page = Math.max(0, Number(g("page")) || 0);
@@ -555,18 +558,18 @@ export async function handlePublicRoutes(
     else if (sort === "popular") orderBy = "s.play_count DESC, s.id DESC";
 
     const where =
-      "WHERE s.published=1 AND instr(s.search,?1)>0 AND (?2='' OR s.artist=?2) AND (?3=0 OR s.artist_id=?3) AND (?4=0 OR s.album_id=?4) AND (?5='' OR s.genre=?5 OR EXISTS (SELECT 1 FROM song_genres sg JOIN genres gx ON gx.id=sg.genre_id WHERE sg.song_id=s.id AND gx.name=?5))";
+      "WHERE s.published=1 AND instr(s.search,?1)>0 AND (?2='' OR s.artist=?2) AND (?3=0 OR s.artist_id=?3) AND (?4=0 OR s.album_id=?4) AND (?5='' OR s.genre=?5 OR EXISTS (SELECT 1 FROM song_genres sg JOIN genres gx ON gx.id=sg.genre_id WHERE sg.song_id=s.id AND gx.name=?5)) AND (?6='' OR s.source_type=?6)";
 
     const [totalRow, list] = await Promise.all([
       db
         .prepare(`SELECT COUNT(*) AS n FROM songs s ${where}`)
-        .bind(q, artist, artistId, albumId, genre)
+        .bind(q, artist, artistId, albumId, genre, sourceType)
         .first<number>("n"),
       db
         .prepare(
-          `SELECT ${SONG_COLS} FROM songs s LEFT JOIN albums a ON a.id=s.album_id ${where} ORDER BY ${orderBy} LIMIT ?6 OFFSET ?7`
+          `SELECT ${SONG_COLS} FROM songs s LEFT JOIN albums a ON a.id=s.album_id ${where} ORDER BY ${orderBy} LIMIT ?7 OFFSET ?8`
         )
-        .bind(q, artist, artistId, albumId, genre, limit, page * limit)
+        .bind(q, artist, artistId, albumId, genre, sourceType, limit, page * limit)
         .all(),
     ]);
 

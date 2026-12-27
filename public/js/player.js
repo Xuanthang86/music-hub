@@ -34,7 +34,7 @@ function compactSong(s) {
 
 function fmtCompactPlays(n) {
   const num = Number(n || 0);
-  if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(num >= 10_000_000 ? 0 : 1).replace(/\.0$/, "")} Tr`;
+  if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(num >= 10_000_000 ? 0 : 1).replace(/\.0$/, "").replace(".", ",")} Tr`;
   if (num >= 1_000) return `${Math.round(num / 1_000)} N`;
   return String(num);
 }
@@ -180,11 +180,9 @@ export function createPlayer(app) {
     }),
     makeWatchAction("headphones", "Nền", () => {
       setWatchExpanded(false);
-      toast("Đã thu gọn trình phát. Lưu ý: trình duyệt có thể tạm dừng video YouTube khi thoát app; file Audio trực tiếp (MP3/M4A/OGG) sẽ phát nền liên tục.");
     }),
     makeWatchAction("pip", "Trình phát nổi", () => {
       setWatchExpanded(false);
-      toast("Đã chuyển sang thanh phát thu gọn");
     }),
     makeWatchAction("share", "Chia sẻ", async () => {
       const s = currentSong();
@@ -229,6 +227,17 @@ export function createPlayer(app) {
     )
   );
 
+  const watchDragHandle = h("div", {
+    class: "watch-drag-handle",
+    "aria-label": "Kéo xuống để thu nhỏ",
+    title: "Kéo xuống để thu nhỏ",
+  });
+
+  const ytGestureLayer = h("div", {
+    class: "yt-gesture-layer",
+    "aria-hidden": "true",
+  });
+
   const ytStage = h(
     "div",
     { class: "yt-stage is-mini", hidden: true, role: "region", "aria-label": "Trình phát video YouTube chính thức" },
@@ -238,10 +247,128 @@ export function createPlayer(app) {
       ytTitleEl,
       h("div", { class: "yt-stage-actions" }, ytToggleBtn, ytCloseBtn)
     ),
-    h("div", { class: "yt-stage-frame" }, ytMount),
+    watchDragHandle,
+    h("div", { class: "yt-stage-frame" }, ytMount, ytGestureLayer),
     watchBody
   );
   document.body.appendChild(ytStage);
+
+  let controlsRevealTimer = null;
+  function revealYtControlsBriefly(ms = 3500) {
+    clearTimeout(controlsRevealTimer);
+    ytStage.classList.add("is-controls-open");
+    controlsRevealTimer = setTimeout(() => {
+      ytStage.classList.remove("is-controls-open");
+    }, ms);
+  }
+
+  // Smooth swipe/drag-down-to-minimize gesture in Watch View
+  function bindWatchDrag(target, { requireTopScroll = false, onTap = null } = {}) {
+    let tracking = false;
+    let dragging = false;
+    let startY = 0;
+    let startX = 0;
+    let startTime = 0;
+    let lastDy = 0;
+    let movedDist = 0;
+
+    const resetStageStyle = () => {
+      ytStage.style.transition = "";
+      ytStage.style.transform = "";
+      ytStage.style.opacity = "";
+    };
+
+    const onStart = (y, x) => {
+      if (state.ytMinimized || ytStage.hidden) return;
+      if (requireTopScroll && watchBody.scrollTop > 2) return;
+      tracking = true;
+      dragging = false;
+      startY = y;
+      startX = x;
+      startTime = Date.now();
+      lastDy = 0;
+      movedDist = 0;
+    };
+
+    const onMove = (y, x, ev) => {
+      if (!tracking) return;
+      const dy = y - startY;
+      const dx = x - startX;
+      movedDist = Math.max(movedDist, Math.hypot(dx, dy));
+      if (!dragging) {
+        if (dy < 8) return;
+        if (Math.abs(dy) <= Math.abs(dx)) {
+          tracking = false;
+          return;
+        }
+        if (requireTopScroll && watchBody.scrollTop > 2) {
+          tracking = false;
+          return;
+        }
+        dragging = true;
+        ytStage.style.transition = "none";
+      }
+      if (ev?.cancelable) ev.preventDefault();
+      lastDy = Math.max(0, dy);
+      ytStage.style.transform = `translate3d(0, ${lastDy}px, 0)`;
+      ytStage.style.opacity = String(Math.max(0.55, 1 - lastDy / 520));
+    };
+
+    const onEnd = () => {
+      if (!tracking) return;
+      const wasDragging = dragging;
+      const dy = lastDy;
+      const dist = movedDist;
+      const elapsed = Math.max(1, Date.now() - startTime);
+      const velocity = dy / elapsed;
+      tracking = false;
+      dragging = false;
+      lastDy = 0;
+      movedDist = 0;
+      if (!wasDragging) {
+        if (onTap && dist < 10 && elapsed < 320) onTap();
+        return;
+      }
+      resetStageStyle();
+      if (dy >= 75 || (dy > 35 && velocity > 0.45)) {
+        setWatchExpanded(false);
+      }
+    };
+
+    target.addEventListener("touchstart", (e) => {
+      if (e.touches.length !== 1) return;
+      onStart(e.touches[0].clientY, e.touches[0].clientX);
+    }, { passive: true });
+    target.addEventListener("touchmove", (e) => {
+      if (e.touches.length !== 1) return;
+      onMove(e.touches[0].clientY, e.touches[0].clientX, e);
+    }, { passive: false });
+    target.addEventListener("touchend", onEnd, { passive: true });
+    target.addEventListener("touchcancel", onEnd, { passive: true });
+
+    target.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "touch" || e.button !== 0) return;
+      onStart(e.clientY, e.clientX);
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (e.pointerType === "touch") return;
+      onMove(e.clientY, e.clientX, e);
+    });
+    window.addEventListener("pointerup", (e) => {
+      if (e.pointerType === "touch") return;
+      onEnd();
+    });
+    window.addEventListener("pointercancel", (e) => {
+      if (e.pointerType === "touch") return;
+      onEnd();
+    });
+  }
+
+  bindWatchDrag(watchDragHandle);
+  bindWatchDrag(ytGestureLayer, {
+    onTap: () => revealYtControlsBriefly(3500),
+  });
+  bindWatchDrag(watchBody, { requireTopScroll: true });
 
   const savedQueue = readSavedQueue();
   const savedAt = Number(localStorage.getItem("mh_at") ?? "-1");
@@ -294,6 +421,11 @@ export function createPlayer(app) {
 
   function setWatchExpanded(expanded) {
     state.ytMinimized = !expanded;
+    clearTimeout(controlsRevealTimer);
+    ytStage.classList.remove("is-controls-open");
+    ytStage.style.transition = "";
+    ytStage.style.transform = "";
+    ytStage.style.opacity = "";
     ytStage.classList.toggle("is-mini", !expanded);
     ytStage.classList.toggle("is-watch", expanded);
     document.body.classList.toggle("has-watch-open", expanded && !ytStage.hidden);
@@ -301,6 +433,15 @@ export function createPlayer(app) {
     ytToggleBtn.setAttribute("aria-label", expanded ? "Thu gọn khung video" : "Mở rộng khung video");
     ytToggleBtn.title = expanded ? "Thu gọn khung video" : "Mở rộng khung video";
     if (expanded) updateWatchView();
+  }
+
+  function setYtPlaying(playing) {
+    state.ytPlaying = Boolean(playing);
+    ytStage.classList.toggle("is-playing", Boolean(playing));
+    if (!playing) {
+      clearTimeout(controlsRevealTimer);
+      ytStage.classList.remove("is-controls-open");
+    }
   }
 
   function updateWatchView() {
@@ -604,7 +745,7 @@ export function createPlayer(app) {
 
   function stopYouTube(hideStage = true) {
     stopYtTick();
-    state.ytPlaying = false;
+    setYtPlaying(false);
     state.ytPendingAutoplay = false;
     if (state.ytReady && state.ytPlayer?.pauseVideo) {
       try {
@@ -621,11 +762,11 @@ export function createPlayer(app) {
       enablejsapi: "1",
       playsinline: "1",
       rel: "0",
-      modestbranding: "1",
       controls: "1",
       autoplay: autoplay ? "1" : "0",
       start: String(Math.max(0, Math.floor(startAt))),
       origin: location.origin,
+      widget_referrer: location.href,
     });
     return `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?${params.toString()}`;
   }
@@ -633,13 +774,14 @@ export function createPlayer(app) {
   function attachYtEvents(YT, target, videoId) {
     state.ytPlayer = new YT.Player(target, {
       events: {
-        onReady: () => {
+        onReady: (ev) => {
           state.ytReady = true;
           state.ytAttaching = false;
           const iframe = state.ytPlayer?.getIframe?.();
           if (iframe) {
-            iframe.setAttribute("allow", "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen");
+            iframe.setAttribute("allow", "autoplay; encrypted-media; picture-in-picture; fullscreen; accelerometer; clipboard-write; gyroscope; web-share");
             iframe.setAttribute("allowfullscreen", "");
+            iframe.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
           }
           applyVolumeToYt();
           const targetId = state.ytPendingId;
@@ -651,10 +793,13 @@ export function createPlayer(app) {
               state.ytPlayer.cueVideoById({ videoId: targetId, startSeconds: state.ytPendingStart });
             }
           } else if (state.ytPendingAutoplay) {
-            try {
-              state.ytPlayer.playVideo();
-            } catch {
-              // ignore
+            const pState = ev?.target?.getPlayerState?.();
+            if (pState !== YT.PlayerState.PLAYING) {
+              try {
+                state.ytPlayer.playVideo();
+              } catch {
+                // ignore
+              }
             }
           }
         },
@@ -662,12 +807,12 @@ export function createPlayer(app) {
           if (!isYouTubeSong()) return;
           const st = ev.data;
           if (st === YT.PlayerState.PLAYING) {
-            state.ytPlaying = true;
+            setYtPlaying(true);
             startYtTick();
             updateIcons();
             if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
           } else if (st === YT.PlayerState.PAUSED) {
-            state.ytPlaying = false;
+            setYtPlaying(false);
             stopYtTick();
             savePlaybackPos(true);
             updateIcons();
@@ -679,13 +824,13 @@ export function createPlayer(app) {
               // ignore
             }
           } else if (st === YT.PlayerState.ENDED) {
-            state.ytPlaying = false;
+            setYtPlaying(false);
             stopYtTick();
             handleTrackEnded();
           }
         },
         onError: (ev) => {
-          state.ytPlaying = false;
+          setYtPlaying(false);
           stopYtTick();
           updateIcons();
           const code = ev?.data;
@@ -701,6 +846,7 @@ export function createPlayer(app) {
 
   function resetYtPlayer() {
     stopYtTick();
+    setYtPlaying(false);
     if (state.ytPlayer?.destroy) {
       try {
         state.ytPlayer.destroy();
@@ -719,8 +865,10 @@ export function createPlayer(app) {
     state.ytPendingStart = Math.max(0, Math.floor(startAt));
     state.ytPendingAutoplay = autoplay;
 
-    // Keep player collapsed by default; users click "Mở rộng" whenever they want to watch the video
+    // Sync visibility class BEFORE mounting iframe so browsers grant autoplay eligibility
     ytStage.classList.toggle("is-mini", state.ytMinimized);
+    ytStage.classList.toggle("is-watch", !state.ytMinimized);
+    document.body.classList.toggle("has-watch-open", !state.ytMinimized);
 
     if (state.ytReady && state.ytPlayer?.loadVideoById) {
       applyVolumeToYt();
@@ -746,8 +894,9 @@ export function createPlayer(app) {
     // Mount a fresh iframe SYNCHRONOUSLY inside the click gesture so playback begins in ONE click
     const iframe = document.createElement("iframe");
     iframe.id = "yt-player-iframe";
-    iframe.setAttribute("allow", "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen");
+    iframe.setAttribute("allow", "autoplay; encrypted-media; picture-in-picture; fullscreen; accelerometer; clipboard-write; gyroscope; web-share");
     iframe.setAttribute("allowfullscreen", "");
+    iframe.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
     iframe.setAttribute("title", "Trình phát video YouTube");
     iframe.style.width = "100%";
     iframe.style.height = "100%";
@@ -759,6 +908,17 @@ export function createPlayer(app) {
       state.ytPlaying = true;
       updateIcons();
       if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
+      setTimeout(() => {
+        if (state.ytPendingId !== videoId || !state.ytPendingAutoplay || !state.ytReady || !state.ytPlayer?.getPlayerState) return;
+        const st = state.ytPlayer.getPlayerState();
+        if (st === -1 || st === 5) {
+          try {
+            state.ytPlayer.playVideo();
+          } catch {
+            // ignore
+          }
+        }
+      }, 1200);
     }
 
     state.ytAttaching = true;
@@ -779,7 +939,7 @@ export function createPlayer(app) {
       });
   }
 
-  function playAt(index, { autoplay = true, startAt = 0, pushHistory = true } = {}) {
+  function playAt(index, { autoplay = true, startAt = 0, pushHistory = true, openWatch = false } = {}) {
     const song = state.queue[index];
     if (!song) return;
     const prevSong = currentSong();
@@ -798,6 +958,10 @@ export function createPlayer(app) {
     if (isYouTubeSong(song)) {
       audio.pause();
       audio.removeAttribute("src");
+      if (openWatch) {
+        ytStage.hidden = false;
+        setWatchExpanded(true);
+      }
       updateMeta();
       updateIcons();
       notify();
@@ -827,11 +991,7 @@ export function createPlayer(app) {
     if (!list?.length) return;
     state.queue = [...list];
     const targetIdx = Math.max(0, Math.min(index, list.length - 1));
-    const target = state.queue[targetIdx];
-    playAt(targetIdx);
-    if (opts.openWatch && isYouTubeSong(target)) {
-      setWatchExpanded(true);
-    }
+    playAt(targetIdx, { openWatch: Boolean(opts.openWatch) });
   }
 
   function togglePlay() {

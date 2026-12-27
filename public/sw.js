@@ -1,4 +1,4 @@
-const CACHE_NAME = "mh-v41";
+const CACHE_NAME = "mh-v44";
 const SHELL = [
   "/",
   "/manifest.json",

@@ -19,9 +19,10 @@ export async function renderExplore(container, app, queryParams) {
     q: queryParams.get("q") || "",
     genre: queryParams.get("genre") || "",
     artist: queryParams.get("artist") || "",
+    source: queryParams.get("source") === "audio" || queryParams.get("source") === "youtube" ? queryParams.get("source") : "",
     sort: queryParams.get("sort") || "newest",
     page: Math.max(0, Number(queryParams.get("page")) || 0),
-    showFilters: Boolean(queryParams.get("genre") || queryParams.get("artist")),
+    showFilters: Boolean(queryParams.get("genre") || queryParams.get("artist") || queryParams.get("source")),
   };
 
   let genres = [];
@@ -40,8 +41,13 @@ export async function renderExplore(container, app, queryParams) {
     h(
       "div",
       null,
-      h("h1", { class: "page-title", text: "Khám phá âm nhạc" }),
-      h("p", { class: "page-subtitle", text: "Tìm kiếm, lọc theo nghệ sĩ hoặc thể loại và sắp xếp toàn bộ kho nhạc đã được kiểm duyệt." })
+      h("h1", { class: "page-title", text: state.source === "audio" ? "Nhạc phát nền" : "Khám phá âm nhạc" }),
+      h("p", {
+        class: "page-subtitle",
+        text: state.source === "audio"
+          ? "Các bản audio trực tiếp (MP3) hỗ trợ nghe khi thoát trình duyệt hoặc khóa màn hình."
+          : "Tìm kiếm, lọc theo nguồn phát nền, nghệ sĩ hoặc thể loại trong toàn bộ kho nhạc đã kiểm duyệt.",
+      })
     )
   );
 
@@ -77,12 +83,21 @@ export async function renderExplore(container, app, queryParams) {
     ...artists.map((a) => h("option", { value: a.name, selected: state.artist === a.name, text: a.name }))
   );
 
+  const sourceSelect = h(
+    "select",
+    { class: "select", "aria-label": "Lọc nguồn phát" },
+    h("option", { value: "", selected: !state.source, text: "Tất cả nguồn" }),
+    h("option", { value: "audio", selected: state.source === "audio", text: "Phát nền (Audio)" }),
+    h("option", { value: "youtube", selected: state.source === "youtube", text: "Video YouTube" })
+  );
+
   const filterPanel = h(
     "div",
     { class: "filter-panel", hidden: !state.showFilters },
     h(
       "div",
       { class: "filter-grid" },
+      h("div", { class: "field" }, h("label", { text: "Nguồn phát" }), sourceSelect),
       h("div", { class: "field" }, h("label", { text: "Thể loại" }), genreSelect),
       h("div", { class: "field" }, h("label", { text: "Nghệ sĩ" }), artistSelect)
     ),
@@ -96,10 +111,12 @@ export async function renderExplore(container, app, queryParams) {
           state.q = "";
           state.genre = "";
           state.artist = "";
+          state.source = "";
           state.sort = "newest";
           state.page = 0;
           searchInput.value = "";
           searchInput.dispatchEvent(new Event("change"));
+          sourceSelect.value = "";
           genreSelect.value = "";
           artistSelect.value = "";
           sortSelect.value = "newest";
@@ -146,6 +163,7 @@ export async function renderExplore(container, app, queryParams) {
       q: state.q,
       genre: state.genre,
       artist: state.artist,
+      source: state.source,
       sort: state.sort,
       page: String(state.page),
       limit: String(app.config.default_page_size || 20),
@@ -193,6 +211,7 @@ export async function renderExplore(container, app, queryParams) {
     }, 260);
   });
   sortSelect.addEventListener("change", () => { state.sort = sortSelect.value; state.page = 0; load(); });
+  sourceSelect.addEventListener("change", () => { state.source = sourceSelect.value; state.page = 0; load(); });
   genreSelect.addEventListener("change", () => { state.genre = genreSelect.value; state.page = 0; load(); });
   artistSelect.addEventListener("change", () => { state.artist = artistSelect.value; state.page = 0; load(); });
 
