@@ -1,5 +1,5 @@
 import { get } from "../../api.js";
-import { emptyState, h, skeletonList } from "../../ui.js";
+import { emptyState, h, skeletonList, toast } from "../../ui.js";
 import { kpiCard } from "./shared.js";
 
 const PAGE_LABELS = {
@@ -38,10 +38,29 @@ function shortDate(dateStr) {
   return `${parts[2]}/${parts[1]}`;
 }
 
+function fullDate(dateStr) {
+  const parts = String(dateStr || "").split("-");
+  if (parts.length !== 3) return dateStr;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
 export async function viewAnalytics({ body, actionSlot }) {
   let activeDays = 14;
+  let customFrom = "";
+  let customTo = "";
+  let isCustom = false;
   let loadSeq = 0;
 
+  const fromInput = h("input", {
+    type: "date",
+    class: "input date-range-input",
+    "aria-label": "Từ ngày",
+  });
+  const toInput = h("input", {
+    type: "date",
+    class: "input date-range-input",
+    "aria-label": "Đến ngày",
+  });
   const contentHost = h("div", null, skeletonList(4));
 
   const renderRangeButtons = () => {
@@ -51,10 +70,11 @@ export async function viewAnalytics({ body, actionSlot }) {
       ...[7, 14, 30].map((d) =>
         h("button", {
           type: "button",
-          class: `btn btn-sm ${activeDays === d ? "btn-primary" : ""}`,
+          class: `btn btn-sm ${!isCustom && activeDays === d ? "btn-primary" : ""}`,
           text: `${d} ngày`,
           onClick: () => {
-            if (activeDays === d) return;
+            if (!isCustom && activeDays === d) return;
+            isCustom = false;
             activeDays = d;
             renderRangeButtons();
             load();
@@ -71,16 +91,75 @@ export async function viewAnalytics({ body, actionSlot }) {
     actionSlot.replaceChildren(pills);
   };
 
+  const applyCustomRange = (e) => {
+    e.preventDefault();
+    const fromVal = fromInput.value.trim();
+    const toVal = toInput.value.trim();
+    if (!fromVal || !toVal) {
+      toast("Vui lòng chọn đầy đủ ngày bắt đầu và ngày kết thúc", "error");
+      return;
+    }
+    if (fromVal > toVal) {
+      toast("Ngày bắt đầu phải nhỏ hơn hoặc bằng ngày kết thúc", "error");
+      return;
+    }
+    isCustom = true;
+    customFrom = fromVal;
+    customTo = toVal;
+    renderRangeButtons();
+    load();
+  };
+
+  const filterBar = h(
+    "form",
+    { class: "analytics-filter-bar", onSubmit: applyCustomRange },
+    h(
+      "div",
+      { class: "date-range-group" },
+      h("label", { class: "date-range-label", text: "Từ ngày" }),
+      fromInput
+    ),
+    h(
+      "div",
+      { class: "date-range-group" },
+      h("label", { class: "date-range-label", text: "Đến ngày" }),
+      toInput
+    ),
+    h("button", { type: "submit", class: "btn btn-sm btn-primary", text: "Áp dụng" }),
+    h("span", {
+      class: "date-range-hint",
+      text: "Tối đa 90 ngày mỗi lần xem",
+    })
+  );
+
   const load = async () => {
     const mySeq = ++loadSeq;
     contentHost.replaceChildren(skeletonList(4));
     try {
-      const data = await get(`admin/analytics?days=${activeDays}`);
+      const query = isCustom
+        ? `from=${encodeURIComponent(customFrom)}&to=${encodeURIComponent(customTo)}`
+        : `days=${activeDays}`;
+      const data = await get(`admin/analytics?${query}`);
       if (mySeq !== loadSeq) return;
+
+      if (data.today_date) {
+        fromInput.setAttribute("max", data.today_date);
+        toInput.setAttribute("max", data.today_date);
+      }
+      if (data.start_date) fromInput.value = data.start_date;
+      if (data.end_date) toInput.value = data.end_date;
 
       const today = data.today || {};
       const last7 = data.last_7_days || {};
       const range = data.range || {};
+      const rangeLabel = data.is_custom
+        ? `${fullDate(data.start_date)} – ${fullDate(data.end_date)}`
+        : `${data.days || activeDays} ngày qua`;
+      const chartTitle = data.is_custom
+        ? data.start_date === data.end_date
+          ? `Lượt truy cập ngày ${fullDate(data.start_date)}`
+          : `Lượt truy cập từ ${fullDate(data.start_date)} đến ${fullDate(data.end_date)}`
+        : `Lượt truy cập ${data.days || activeDays} ngày qua`;
 
       const kpis = h(
         "div",
@@ -96,7 +175,7 @@ export async function viewAnalytics({ body, actionSlot }) {
           `${last7.unique_visitors || 0} khách duy nhất`
         ),
         kpiCard(
-          `Trong ${data.days || activeDays} ngày`,
+          data.is_custom ? `Khoảng chọn (${data.days} ngày)` : `Trong ${data.days || activeDays} ngày`,
           String(range.visits || 0),
           `${range.unique_visitors || 0} khách · ${range.logged_in_visits || 0} lượt đã đăng nhập`
         ),
@@ -109,7 +188,7 @@ export async function viewAnalytics({ body, actionSlot }) {
 
       const daily = data.daily || [];
       const maxDaily = Math.max(1, ...daily.map((d) => d.visits || 0));
-      const labelStep = daily.length > 20 ? 3 : daily.length > 10 ? 2 : 1;
+      const labelStep = daily.length > 45 ? 7 : daily.length > 20 ? 3 : daily.length > 10 ? 2 : 1;
 
       const chartCard = h(
         "div",
@@ -117,10 +196,10 @@ export async function viewAnalytics({ body, actionSlot }) {
         h(
           "div",
           { class: "visit-chart-head" },
-          h("h2", { style: "font-size:16px", text: `Lượt truy cập ${data.days || activeDays} ngày qua` }),
+          h("h2", { style: "font-size:16px", text: chartTitle }),
           h("span", {
             style: "font-size:12px;color:var(--ink-muted)",
-            text: `${shortDate(data.start_date)} – ${shortDate(data.today_date)}`,
+            text: rangeLabel,
           })
         ),
         range.visits > 0
@@ -137,7 +216,7 @@ export async function viewAnalytics({ body, actionSlot }) {
                     "div",
                     {
                       class: "visit-bar-col",
-                      title: `${shortDate(d.date)}: ${d.visits} lượt truy cập · ${d.unique_visitors} khách`,
+                      title: `${fullDate(d.date)}: ${d.visits} lượt truy cập · ${d.unique_visitors} khách`,
                     },
                     h("span", { class: "visit-bar-val", text: d.visits > 0 ? String(d.visits) : "" }),
                     h(
@@ -158,7 +237,7 @@ export async function viewAnalytics({ body, actionSlot }) {
             )
           : h("p", {
               style: "font-size:13px;color:var(--ink-muted);padding:18px 0",
-              text: "Chưa có lượt truy cập nào trong khoảng thời gian này. Số liệu sẽ tự động cập nhật khi có người truy cập trang nghe nhạc.",
+              text: "Chưa có lượt truy cập nào trong khoảng thời gian đã chọn. Số liệu sẽ tự động cập nhật khi có người truy cập trang nghe nhạc.",
             })
       );
 
@@ -287,6 +366,6 @@ export async function viewAnalytics({ body, actionSlot }) {
   };
 
   renderRangeButtons();
-  body.replaceChildren(contentHost);
+  body.replaceChildren(filterBar, contentHost);
   await load();
 }

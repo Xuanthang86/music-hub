@@ -14,7 +14,8 @@ import {
   slugify,
 } from "../lib/helpers.ts";
 import { ensureCatalogIngestionSchema, runCatalogIngestion } from "../lib/catalog-ingestion.ts";
-import { getVisitAnalytics, getVisitSummaryCounts } from "../lib/analytics.ts";
+import { diffDaysInclusive, getVisitAnalytics, getVisitSummaryCounts, isValidDateStr, vnDateString } from "../lib/analytics.ts";
+import { fetchYouTubeVideoMeta } from "../lib/youtube-meta.ts";
 
 const ALLOWED_RIGHTS = new Set(["pending", "verified", "rejected"]);
 const ALLOWED_AI = new Set([
@@ -116,9 +117,29 @@ export async function handleAdminRoutes(
 
   // VISIT ANALYTICS
   if (sub === "analytics" && method === "GET") {
+    const from = (url.searchParams.get("from") ?? "").trim();
+    const to = (url.searchParams.get("to") ?? "").trim();
+    if (from || to) {
+      if (!isValidDateStr(from) || !isValidDateStr(to)) {
+        return fail("Định dạng ngày không hợp lệ (cần YYYY-MM-DD)");
+      }
+      if (from > to) {
+        return fail("Ngày bắt đầu phải nhỏ hơn hoặc bằng ngày kết thúc");
+      }
+      if (diffDaysInclusive(from, to) > 90) {
+        return fail("Chỉ hỗ trợ xem thống kê tối đa 90 ngày mỗi lần");
+      }
+      const today = vnDateString();
+      const clampedTo = to > today ? today : to;
+      if (from > clampedTo) {
+        return fail("Ngày bắt đầu không thể lớn hơn ngày hôm nay");
+      }
+      const data = await getVisitAnalytics(db, { from, to: clampedTo });
+      return json(data, 200, { "Cache-Control": "no-store" });
+    }
     const rawDays = Number(url.searchParams.get("days")) || 14;
     const days = rawDays === 7 || rawDays === 30 ? rawDays : 14;
-    const data = await getVisitAnalytics(db, days);
+    const data = await getVisitAnalytics(db, { days });
     return json(data, 200, { "Cache-Control": "no-store" });
   }
 
@@ -236,8 +257,9 @@ export async function handleAdminRoutes(
     const checksum = sourceType === "youtube" ? `yt_${youtubeId}` : `audio_${sourceUrl}`;
     const mime = sourceType === "youtube" ? "video/youtube" : "audio/mpeg";
     const r2Key = sourceType === "youtube" ? `yt_${youtubeId}` : "";
-    const r = await db.prepare(`INSERT INTO songs(title,artist,genre,source_url,license,license_url,attribution,ai_declaration,search,r2_key,checksum,mime,size,artist_id,album_id,source_id,duration,description,cover_key,source_type,youtube_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-      .bind(title,artist,genre,sourceUrl,license,licenseUrl,attribution,aiDeclaration,search,r2Key,checksum,mime,0,artistId,albumId,sourceId,duration,description,coverUrl,sourceType,youtubeId).run();
+    const ytMeta = sourceType === "youtube" ? await fetchYouTubeVideoMeta(youtubeId) : { publishedAt: null, viewCount: null };
+    const r = await db.prepare(`INSERT INTO songs(title,artist,genre,source_url,license,license_url,attribution,ai_declaration,search,r2_key,checksum,mime,size,artist_id,album_id,source_id,duration,description,cover_key,source_type,youtube_id,play_count,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,CURRENT_TIMESTAMP))`)
+      .bind(title,artist,genre,sourceUrl,license,licenseUrl,attribution,aiDeclaration,search,r2Key,checksum,mime,0,artistId,albumId,sourceId,duration,description,coverUrl,sourceType,youtubeId,ytMeta.viewCount ?? 0,ytMeta.publishedAt).run();
     for (const name of genreNames) {
       const g = await db.prepare("SELECT id FROM genres WHERE name=?").bind(name).first<{id:number}>();
       if (g) await db.prepare("INSERT OR IGNORE INTO song_genres(song_id,genre_id) VALUES(?,?)").bind(r.meta.last_row_id,g.id).run();

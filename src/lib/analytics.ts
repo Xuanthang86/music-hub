@@ -212,12 +212,48 @@ export async function getVisitSummaryCounts(db: D1Database): Promise<{
   };
 }
 
-export async function getVisitAnalytics(db: D1Database, rawDays: number) {
+export function isValidDateStr(raw: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return false;
+  const [y, m, d] = raw.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+export function diffDaysInclusive(startStr: string, endStr: string): number {
+  const [sy, sm, sd] = startStr.split("-").map(Number);
+  const [ey, em, ed] = endStr.split("-").map(Number);
+  const s = Date.UTC(sy, sm - 1, sd);
+  const e = Date.UTC(ey, em - 1, ed);
+  return Math.floor((e - s) / 86_400_000) + 1;
+}
+
+export async function getVisitAnalytics(
+  db: D1Database,
+  opts: { days?: number; from?: string; to?: string } = {}
+) {
   await ensureAnalyticsSchema(db);
-  const days = rawDays === 7 || rawDays === 30 ? rawDays : 14;
   const today = vnDateString();
-  const startDate = addDays(today, -(days - 1));
   const start7 = addDays(today, -6);
+
+  let startDate: string;
+  let endDate: string;
+  let isCustomRange = false;
+
+  if (opts.from && opts.to && isValidDateStr(opts.from) && isValidDateStr(opts.to)) {
+    startDate = opts.from;
+    endDate = opts.to;
+    isCustomRange = true;
+  } else {
+    const presetDays = opts.days === 7 || opts.days === 30 ? opts.days : 14;
+    endDate = today;
+    startDate = addDays(today, -(presetDays - 1));
+  }
+
+  const days = Math.max(1, Math.min(RETENTION_DAYS, diffDaysInclusive(startDate, endDate)));
 
   const [summary, rangeStats, dailyRows, topPages, devices, referrers] = await Promise.all([
     getVisitSummaryCounts(db),
@@ -230,7 +266,7 @@ export async function getVisitAnalytics(db: D1Database, rawDays: number) {
          FROM page_visits
          WHERE visit_date >= ?1 AND visit_date <= ?2`
       )
-      .bind(startDate, today)
+      .bind(startDate, endDate)
       .first<{ visits: number; unique_visitors: number; logged_in_visits: number }>(),
     db
       .prepare(
@@ -240,7 +276,7 @@ export async function getVisitAnalytics(db: D1Database, rawDays: number) {
          GROUP BY visit_date
          ORDER BY visit_date ASC`
       )
-      .bind(startDate, today)
+      .bind(startDate, endDate)
       .all<{ date: string; visits: number; unique_visitors: number }>(),
     db
       .prepare(
@@ -251,7 +287,7 @@ export async function getVisitAnalytics(db: D1Database, rawDays: number) {
          ORDER BY visits DESC, path ASC
          LIMIT 10`
       )
-      .bind(startDate, today)
+      .bind(startDate, endDate)
       .all<{ path: string; visits: number; unique_visitors: number }>(),
     db
       .prepare(
@@ -261,7 +297,7 @@ export async function getVisitAnalytics(db: D1Database, rawDays: number) {
          GROUP BY device_type
          ORDER BY visits DESC`
       )
-      .bind(startDate, today)
+      .bind(startDate, endDate)
       .all<{ device_type: string; visits: number }>(),
     db
       .prepare(
@@ -272,7 +308,7 @@ export async function getVisitAnalytics(db: D1Database, rawDays: number) {
          ORDER BY visits DESC
          LIMIT 8`
       )
-      .bind(startDate, today)
+      .bind(startDate, endDate)
       .all<{ host: string; visits: number }>(),
   ]);
 
@@ -297,8 +333,10 @@ export async function getVisitAnalytics(db: D1Database, rawDays: number) {
 
   return {
     days,
+    is_custom: isCustomRange,
     today_date: today,
     start_date: startDate,
+    end_date: endDate,
     start_7d_date: start7,
     today: {
       visits: summary.visits_today,
