@@ -72,7 +72,7 @@ export async function ensureCatalogIngestionSchema(db: D1Database): Promise<void
     ["Sơn Tùng M-TP Official","UClyA28-01x4z60eWQ2kiNbA","Nhạc Việt Nam"],
     ["HIEUTHUHAI","UCe8b9jSSD-bNabF4hkNN5PQ","Rap Việt"],
     ["Phương Mỹ Chi","UCGRIV5jOtKyAibhjBdIndZQ","Nhạc Việt Nam"],
-    ["Trúc Nhân","UC9c3qUdRWmMic4-5yTjvCNA","Nhạc Tết"]
+    ["Trúc Nhân","UC9c3qUdRWmMic4-5yTjvCNA","Nhạc Việt Nam"]
   ];
   for (const [channelName,channelId,genre] of feedSeeds) {
     const source = await db.prepare("SELECT id FROM sources WHERE name=?").bind(
@@ -98,6 +98,22 @@ export async function ensureCatalogIngestionSchema(db: D1Database): Promise<void
        VALUES(?,?,?,?,?,?,?,?)`
     ).bind("GyZQVegGqD0",publisher.id,"Thành Đô","GUrbane","ZuongZero Entertainment",
       "Hot trend","https://www.youtube.com/watch?v=GyZQVegGqD0","2025-10-10").run();
+  }
+
+  const trucNhanSource = await db.prepare("SELECT id FROM sources WHERE name=?")
+    .bind("Trúc Nhân Official Artist Channel").first<{id:number}>();
+  if (trucNhanSource) {
+    const tetCandidates = [
+      ["wUPA2utaTnY","Tết Tấn Tới","Trúc Nhân","2026-01-25"],
+      ["hjYOanJelUs","Vạn Sự Như Ý","Trúc Nhân","2026-01-08"],
+      ["YtH1P4X-8_o","Tết Nhớ Tới Già","Trúc Nhân, HIEUTHUHAI, Bùi Công Nam","2022-12-28"]
+    ];
+    for (const [videoId,title,artist,publishedAt] of tetCandidates) {
+      await db.prepare(
+        "INSERT OR IGNORE INTO catalog_candidates (external_id,source_id,title,artist,channel_name,genre,source_url,external_published_at) VALUES(?,?,?,?,?,?,?,?)"
+      ).bind(videoId,trucNhanSource.id,title,artist,"Trúc Nhân Official Artist Channel","Nhạc Tết",
+        "https://www.youtube.com/watch?v="+videoId,publishedAt).run();
+    }
   }
 }
 
