@@ -18,31 +18,55 @@ import {
 export function renderTrackRow(song, list, index, app, opts = {}) {
   const isPlaying = app.player.currentSong()?.id === song.id;
   const isFav = app.favoriteIds.has(song.id);
+  const hideArt = Boolean(opts.hideArt);
+  const playOpts = opts.background
+    ? { background: true, openWatch: false }
+    : { openWatch: Boolean(opts.openWatch) };
+  const playSong = () => app.player.playList(list, index, playOpts);
+  const isLongMix =
+    song.genre === "Nhạc tổng hợp" || String(song.genre_tags || "").includes("Nhạc tổng hợp");
 
-  const artBtn = h(
-    "button",
-    {
-      class: "track-art",
-      type: "button",
-      "aria-label": `Phát ${song.title}`,
-      onClick: () => app.player.playList(list, index),
-    },
-    safeImg(artworkUrl(song), song.title)
-  );
+  const leadEl = hideArt
+    ? h(
+        "button",
+        {
+          class: `track-index-btn ${isPlaying ? "is-playing" : ""}`,
+          type: "button",
+          "data-index": String(index + 1),
+          "aria-label": `Phát ${song.title}`,
+          onClick: playSong,
+        },
+        isPlaying ? icon("play", true) : h("span", { class: "tnum", text: String(index + 1) })
+      )
+    : h(
+        "button",
+        {
+          class: "track-art",
+          type: "button",
+          "aria-label": `Phát ${song.title}`,
+          onClick: playSong,
+        },
+        safeImg(artworkUrl(song), song.title)
+      );
 
   const titleBtn = h("button", {
     class: "track-title-btn",
     type: "button",
     text: song.title,
-    onClick: () => openSongDetailModal(song.id, list, index, app),
+    onClick: () => (hideArt ? playSong() : openSongDetailModal(song.id, list, index, app)),
   });
 
   const tagParts = [];
   const genreTags = String(song.genre_tags || song.genre || "").split(" · ").filter(Boolean);
-  tagParts.push(...genreTags);
-  if (song.source_type === "youtube") tagParts.push("YouTube");
-  else tagParts.push("Phát nền");
-  if (song.license && song.source_type !== "youtube") tagParts.push(song.license);
+  if (hideArt) {
+    tagParts.push(...genreTags.slice(0, 3));
+    if (isLongMix && !genreTags.includes("Nhạc tổng hợp")) tagParts.push("List dài");
+  } else {
+    tagParts.push(...genreTags);
+    if (song.source_type === "youtube") tagParts.push("YouTube");
+    else tagParts.push("Phát nền");
+    if (song.license && song.source_type !== "youtube") tagParts.push(song.license);
+  }
   if (song.duration > 0) tagParts.push(formatDuration(song.duration));
   if (opts.extraMeta) tagParts.push(opts.extraMeta);
 
@@ -85,7 +109,7 @@ export function renderTrackRow(song, list, index, app, opts = {}) {
         type: "button",
         "aria-label": "Phát",
         title: "Phát bài này",
-        onClick: () => app.player.playList(list, index),
+        onClick: playSong,
       },
       icon("play", isPlaying)
     ),
@@ -116,11 +140,17 @@ export function renderTrackRow(song, list, index, app, opts = {}) {
 
   return h(
     "div",
-    { class: `track-row ${isPlaying ? "is-playing" : ""}`, "data-song-id": String(song.id) },
-    artBtn,
+    {
+      class: `track-row ${hideArt ? "is-no-art" : ""} ${isPlaying ? "is-playing" : ""}`,
+      "data-song-id": String(song.id),
+    },
+    leadEl,
     h(
       "div",
-      { class: "track-main" },
+      {
+        class: "track-main",
+        onClick: hideArt ? playSong : null,
+      },
       titleBtn,
       song.artist ? h("div", { class: "track-artist", text: song.artist }) : null,
       tagParts.length ? h("div", { class: "track-meta track-meta-tags" }, metaTags(tagParts)) : null
@@ -206,15 +236,18 @@ export function openSongDetailModal(songId, list, index, app) {
     });
 }
 
-export async function renderHome(container, app) {
+export async function renderHome(container, app, opts = {}) {
+  const isStale = typeof opts.isStale === "function" ? opts.isStale : () => false;
   container.replaceChildren(skeletonList(5));
   let data;
   try {
     data = await get("home");
   } catch (err) {
+    if (isStale()) return;
     container.replaceChildren(emptyState("Không thể tải trang chủ", err.message));
     return;
   }
+  if (isStale()) return;
 
   const {
     stats = {},

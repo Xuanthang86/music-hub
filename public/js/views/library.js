@@ -14,16 +14,31 @@ import {
 } from "../ui.js";
 import { renderTrackRow } from "./home.js";
 
-export async function renderExplore(container, app, queryParams) {
+export async function renderExplore(container, app, queryParams, opts = {}) {
+  const isStale = typeof opts.isStale === "function" ? opts.isStale : () => false;
+  const isBgMode = queryParams.get("source") === "audio";
+  const defaultSort = queryParams.get("sort") || (isBgMode ? "random" : "newest");
   const state = {
     q: queryParams.get("q") || "",
     genre: queryParams.get("genre") || "",
     artist: queryParams.get("artist") || "",
-    source: queryParams.get("source") === "audio" || queryParams.get("source") === "youtube" ? queryParams.get("source") : "",
-    sort: queryParams.get("sort") || "newest",
+    source: queryParams.get("source") === "youtube" ? "youtube" : isBgMode ? "audio" : "",
+    sort: defaultSort,
     page: Math.max(0, Number(queryParams.get("page")) || 0),
-    showFilters: Boolean(queryParams.get("genre") || queryParams.get("artist") || queryParams.get("source")),
+    showFilters: Boolean(queryParams.get("genre") || queryParams.get("artist") || queryParams.get("source") === "youtube"),
   };
+
+  function shuffleArray(arr) {
+    const out = [...arr];
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  }
+
+  // Show skeleton immediately so switching tabs never briefly flashes the previous view
+  container.replaceChildren(skeletonList(5));
 
   let genres = [];
   let artists = [];
@@ -34,6 +49,7 @@ export async function renderExplore(container, app, queryParams) {
   } catch {
     // ignore metadata preload failure
   }
+  if (isStale()) return;
 
   const head = h(
     "div",
@@ -41,12 +57,12 @@ export async function renderExplore(container, app, queryParams) {
     h(
       "div",
       null,
-      h("h1", { class: "page-title", text: state.source === "audio" ? "Nhạc phát nền" : "Khám phá âm nhạc" }),
+      h("h1", { class: "page-title", text: isBgMode ? "Phát nền" : "Khám phá âm nhạc" }),
       h("p", {
         class: "page-subtitle",
-        text: state.source === "audio"
-          ? "Các bản audio trực tiếp (MP3) hỗ trợ nghe khi thoát trình duyệt hoặc khóa màn hình."
-          : "Tìm kiếm, lọc theo nguồn phát nền, nghệ sĩ hoặc thể loại trong toàn bộ kho nhạc đã kiểm duyệt.",
+        text: isBgMode
+          ? "Danh sách gọn nhẹ không cần hình ảnh — nhấn trực tiếp vào bài hát hoặc liên khúc dài để phát ngay."
+          : "Tìm kiếm, lọc theo nghệ sĩ hoặc thể loại trong toàn bộ kho nhạc đã kiểm duyệt.",
       })
     )
   );
@@ -54,7 +70,7 @@ export async function renderExplore(container, app, queryParams) {
   const searchInput = h("input", {
     class: "input",
     type: "search",
-    placeholder: "Tìm bài hát, nghệ sĩ, thể loại...",
+    placeholder: "Tìm bài hát",
     value: state.q,
     "aria-label": "Tìm bài hát",
   });
@@ -62,6 +78,7 @@ export async function renderExplore(container, app, queryParams) {
   const sortSelect = h(
     "select",
     { class: "select", "aria-label": "Sắp xếp" },
+    isBgMode ? h("option", { value: "random", selected: state.sort === "random", text: "Ngẫu nhiên" }) : null,
     h("option", { value: "newest", selected: state.sort === "newest", text: "Mới nhất" }),
     h("option", { value: "popular", selected: state.sort === "popular", text: "Nghe nhiều nhất" }),
     h("option", { value: "title", selected: state.sort === "title", text: "Tên bài A–Z" }),
@@ -97,7 +114,7 @@ export async function renderExplore(container, app, queryParams) {
     h(
       "div",
       { class: "filter-grid" },
-      h("div", { class: "field" }, h("label", { text: "Nguồn phát" }), sourceSelect),
+      !isBgMode ? h("div", { class: "field" }, h("label", { text: "Nguồn phát" }), sourceSelect) : null,
       h("div", { class: "field" }, h("label", { text: "Thể loại" }), genreSelect),
       h("div", { class: "field" }, h("label", { text: "Nghệ sĩ" }), artistSelect)
     ),
@@ -111,15 +128,15 @@ export async function renderExplore(container, app, queryParams) {
           state.q = "";
           state.genre = "";
           state.artist = "";
-          state.source = "";
-          state.sort = "newest";
+          state.source = isBgMode ? "audio" : "";
+          state.sort = isBgMode ? "random" : "newest";
           state.page = 0;
           searchInput.value = "";
           searchInput.dispatchEvent(new Event("change"));
-          sourceSelect.value = "";
+          sourceSelect.value = state.source;
           genreSelect.value = "";
           artistSelect.value = "";
-          sortSelect.value = "newest";
+          sortSelect.value = state.sort;
           load();
         },
         text: "Xóa bộ lọc",
@@ -157,36 +174,69 @@ export async function renderExplore(container, app, queryParams) {
 
   const resultsWrap = h("div", null, skeletonList(5));
 
+  let loadSeq = 0;
   async function load() {
+    if (isStale()) return;
+    const myLoad = ++loadSeq;
     resultsWrap.replaceChildren(skeletonList(4));
+    const pageLimit = isBgMode ? 100 : app.config.default_page_size || 20;
     const params = new URLSearchParams({
       q: state.q,
       genre: state.genre,
       artist: state.artist,
-      source: state.source,
-      sort: state.sort,
+      // In Phát nền mode, return the full playable catalog instead of showing an empty screen.
+      source: isBgMode ? "" : state.source,
+      sort: state.sort === "random" ? "newest" : state.sort,
       page: String(state.page),
-      limit: String(app.config.default_page_size || 20),
+      limit: String(pageLimit),
     });
     try {
       const data = await get(`songs?${params.toString()}`);
-      const items = data.items || [];
+      if (isStale() || myLoad !== loadSeq) return;
+      let items = data.items || [];
+      if (isBgMode && items.length) {
+        if (state.sort === "random") {
+          items = shuffleArray(items);
+        }
+        items = [...items].sort((a, b) => {
+          const aAudio = a.source_type === "audio" ? 0 : 1;
+          const bAudio = b.source_type === "audio" ? 0 : 1;
+          return aAudio - bAudio;
+        });
+      }
       if (!items.length) {
         resultsWrap.replaceChildren(
           emptyState(
             "Không tìm thấy bài hát phù hợp",
-            "Hãy thử thay đổi từ khóa hoặc xóa bớt bộ lọc để xem toàn bộ thư viện."
+            "Hãy thử thay đổi từ khóa hoặc xóa bớt bộ lọc để xem toàn bộ danh sách."
           )
         );
         return;
       }
       const playAllBar = h(
         "div",
-        { style: "display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap" },
-        h("span", { style: "font-size:13px;color:var(--ink-muted)", class: "tnum", text: `Hiển thị ${items.length} / ${data.total} bài hát` }),
-        h("button", { class: "btn btn-sm btn-primary", type: "button", onClick: () => app.player.playList(items, 0), text: "Phát danh sách này" })
+        {
+          style: isBgMode
+            ? "display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-bottom:12px;flex-wrap:wrap"
+            : "display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap",
+        },
+        !isBgMode
+          ? h("span", { style: "font-size:13px;color:var(--ink-muted)", class: "tnum", text: `Hiển thị ${items.length} / ${data.total} bài hát` })
+          : null,
+        h("button", {
+          class: "btn btn-sm btn-primary",
+          type: "button",
+          onClick: () => app.player.playList(items, 0, isBgMode ? { background: true, openWatch: false } : {}),
+          text: "Phát danh sách này",
+        })
       );
-      const listEl = h("div", { class: "track-list" }, ...items.map((s, i) => renderTrackRow(s, items, i, app)));
+      const listEl = h(
+        "div",
+        { class: `track-list ${isBgMode ? "is-bg-mode" : ""}` },
+        ...items.map((s, i) =>
+          renderTrackRow(s, items, i, app, isBgMode ? { hideArt: true, background: true, openWatch: false } : {})
+        )
+      );
       resultsWrap.replaceChildren(
         playAllBar,
         listEl,
@@ -197,6 +247,7 @@ export async function renderExplore(container, app, queryParams) {
         })
       );
     } catch (err) {
+      if (isStale() || myLoad !== loadSeq) return;
       resultsWrap.replaceChildren(emptyState("Lỗi tải danh sách bài hát", err.message));
     }
   }

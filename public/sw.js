@@ -1,4 +1,4 @@
-const CACHE_NAME = "mh-v44";
+const CACHE_NAME = "mh-v48";
 const SHELL = [
   "/",
   "/manifest.json",
@@ -19,6 +19,7 @@ const SHELL = [
   "/js/views/admin.js",
   "/js/views/admin/shared.js",
   "/js/views/admin/dashboard.js",
+  "/js/views/admin/analytics.js",
   "/js/views/admin/songs.js",
   "/js/views/admin/moderation.js",
   "/js/views/admin/catalog.js",

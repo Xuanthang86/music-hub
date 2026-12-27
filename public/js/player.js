@@ -128,6 +128,7 @@ export function createPlayer(app) {
   const btnMute = document.getElementById("btn-mute");
   const btnSleep = document.getElementById("btn-sleep");
   const btnQueue = document.getElementById("btn-queue");
+  const btnClosePlayer = document.getElementById("btn-close-player");
 
   // Official inline YouTube Watch View / Mini Stage (stays alive so playback never resets on collapse)
   const ytTitleEl = h("div", { class: "yt-stage-title", text: "YouTube chính thức" });
@@ -533,19 +534,26 @@ export function createPlayer(app) {
     );
   }
 
-  ytToggleBtn.onclick = () => setWatchExpanded(state.ytMinimized);
-  watchCollapseBtn.onclick = () => setWatchExpanded(false);
-  ytCloseBtn.onclick = () => {
+  function closePlayer() {
+    savePlaybackPos(true);
     stopYouTube(true);
     audio.pause();
     audio.removeAttribute("src");
     state.at = -1;
+    state.ytMinimized = true;
     document.body.classList.remove("has-watch-open");
     ytStage.classList.remove("is-watch");
+    ytStage.classList.add("is-mini");
+    if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "none";
     updateMeta();
     updateIcons();
     notify();
-  };
+  }
+
+  ytToggleBtn.onclick = () => setWatchExpanded(state.ytMinimized);
+  watchCollapseBtn.onclick = () => setWatchExpanded(false);
+  ytCloseBtn.onclick = closePlayer;
+  if (btnClosePlayer) btnClosePlayer.onclick = closePlayer;
 
   // Allow clicking the bottom mini-dock title/cover to expand Watch View cleanly
   const dockMetaEl = dockEl?.querySelector(".player-meta");
@@ -625,6 +633,7 @@ export function createPlayer(app) {
     btnSleep.replaceChildren(icon("clock"));
     btnSleep.classList.toggle("is-active", Boolean(state.sleepMode));
     btnQueue.replaceChildren(icon("queue"));
+    if (btnClosePlayer) btnClosePlayer.replaceChildren(icon("close"));
   }
 
   function updateMediaPosition() {
@@ -991,6 +1000,7 @@ export function createPlayer(app) {
     if (!list?.length) return;
     state.queue = [...list];
     const targetIdx = Math.max(0, Math.min(index, list.length - 1));
+    if (opts.background) setWatchExpanded(false);
     playAt(targetIdx, { openWatch: Boolean(opts.openWatch) });
   }
 

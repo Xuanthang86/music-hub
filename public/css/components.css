@@ -2385,3 +2385,106 @@ body.has-watch-open {
   .youtube-video-more { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; }
   .youtube-home-title { font-size: 1.55rem; }
 }
+
+/* Phát nền (image-free compact tap-to-play list) */
+.bg-play-chips {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 0 14px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.bg-play-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.bg-play-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.bg-play-chip:hover {
+  background: var(--surface-subtle);
+  color: var(--ink);
+}
+
+.bg-play-chip.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.track-row.is-no-art {
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  gap: 10px;
+  padding: 11px 14px;
+  cursor: pointer;
+}
+
+.track-row.is-no-art .track-main {
+  cursor: pointer;
+}
+
+.track-index-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.track-row.is-no-art:hover .track-index-btn {
+  color: var(--accent);
+}
+
+.track-index-btn.is-playing {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.track-index-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+@media (max-width: 600px) {
+  .track-row.is-no-art {
+    padding: 10px 10px;
+    gap: 8px;
+  }
+  .track-row.is-no-art .track-actions .icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+  .bg-play-chips {
+    margin: 0 -16px;
+    padding: 2px 16px 14px;
+  }
+}
+

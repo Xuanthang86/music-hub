@@ -1,4 +1,5 @@
 import { emptyState, h, skeletonList } from "../ui.js";
+import { viewAnalytics } from "./admin/analytics.js";
 import { viewAlbums, viewArtists, viewGenres, viewSources } from "./admin/catalog.js";
 import { viewDashboard } from "./admin/dashboard.js";
 import { viewModeration } from "./admin/moderation.js";
@@ -9,6 +10,7 @@ import { viewAudit, viewSettings, viewUsers } from "./admin/system.js";
 
 const VIEW_MAP = {
   dashboard: viewDashboard,
+  analytics: viewAnalytics,
   songs: viewSongs,
   moderation: viewModeration,
   artists: viewArtists,

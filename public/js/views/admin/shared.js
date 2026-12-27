@@ -2,6 +2,7 @@ import { h } from "../../ui.js";
 
 export const ADMIN_SECTIONS = [
   ["dashboard", "Tổng quan"],
+  ["analytics", "Lượt truy cập"],
   ["songs", "Quản lý nhạc"],
   ["moderation", "Kiểm duyệt"],
   ["artists", "Nghệ sĩ"],

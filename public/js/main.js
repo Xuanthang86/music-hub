@@ -57,6 +57,7 @@ const app = {
     is_custom_logo: false,
   },
   player: null,
+  routeSeq: 0,
   applySiteLogo(url, altText) {
     const safeLogo =
       typeof url === "string" && url.startsWith("/") && !url.startsWith("//")
@@ -231,8 +232,16 @@ app.player = createPlayer(app);
 // Keep playing highlight synced on track list rows
 app.player.subscribe(() => {
   const curId = app.player.currentSong()?.id;
-  document.querySelectorAll(".track-row[data-song-id]").forEach((row) => {
-    row.classList.toggle("is-playing", Number(row.getAttribute("data-song-id")) === curId);
+  document.querySelectorAll(".track-row[data-song-id]").forEach((row, idx) => {
+    const active = Number(row.getAttribute("data-song-id")) === curId;
+    row.classList.toggle("is-playing", active);
+    const idxBtn = row.querySelector(".track-index-btn");
+    if (idxBtn) {
+      idxBtn.classList.toggle("is-playing", active);
+      const savedIdx = idxBtn.getAttribute("data-index") || String(idx + 1);
+      if (!idxBtn.getAttribute("data-index")) idxBtn.setAttribute("data-index", savedIdx);
+      idxBtn.replaceChildren(active ? icon("play", true) : h("span", { class: "tnum", text: savedIdx }));
+    }
   });
 });
 
@@ -254,7 +263,9 @@ if (headerSearchBtn) {
 headerChipsEl?.querySelector('[data-chip="home"]')?.addEventListener("click", (e) => {
   if (location.pathname === "/" && !location.search) {
     e.preventDefault();
-    renderHome(mainEl, app);
+    const seq = ++app.routeSeq;
+    setActiveNav("home", "home");
+    renderHome(mainEl, app, { isStale: () => seq !== app.routeSeq });
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 });
@@ -268,6 +279,9 @@ if (chipMoreBtn) {
       root.replaceChildren();
     };
     const items = [
+      ["Nhạc trẻ", "#/explore?genre=Nh%E1%BA%A1c%20tr%E1%BA%BB"],
+      ["Hot trend", "#/explore?genre=Hot%20trend"],
+      ["Thành Đô", "#/explore?genre=Th%C3%A0nh%20%C4%90%C3%B4"],
       ["Nhạc Tết", "#/explore?genre=Nh%E1%BA%A1c%20T%E1%BA%BFt"],
       ["Nhạc tổng hợp", "#/explore?genre=Nh%E1%BA%A1c%20t%E1%BB%95ng%20h%E1%BB%A3p"],
       ["Mới nhất", "#/explore?sort=newest"],
@@ -326,9 +340,37 @@ installBtn.onclick = () => {
   );
 };
 
+let lastTrackedKey = "";
+let lastTrackedAt = 0;
+function trackVisit(pathPart, search) {
+  const clean = (pathPart || "/").replace(/\/+/g, "/");
+  if (clean.startsWith("/admin")) return;
+  const key = `${clean}${search || ""}`;
+  const now = Date.now();
+  if (key === lastTrackedKey && now - lastTrackedAt < 2000) return;
+  lastTrackedKey = key;
+  lastTrackedAt = now;
+  fetch("/api/analytics/visit", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      path: clean,
+      search: search || "",
+      referrer: document.referrer || "",
+    }),
+    keepalive: true,
+  }).catch(() => {});
+}
+
 // Hash Router
 async function route() {
+  const seq = ++app.routeSeq;
+  const isStale = () => seq !== app.routeSeq;
+  const navOpts = { isStale };
+
   const pathPart = location.pathname || "/";
+  const searchPart = location.search || "";
   const clean = pathPart.replace(/^\/+|\/+$/g, "");
   const queryParams = new URLSearchParams(location.search);
   const parts = clean ? clean.split("/") : [];
@@ -341,7 +383,7 @@ async function route() {
 
   if (parts.length === 0) {
     setActiveNav("home", "home");
-    await renderHome(mainEl, app);
+    await renderHome(mainEl, app, navOpts);
   } else if (parts[0] === "explore" || parts[0] === "songs") {
     const g = queryParams.get("genre") || "";
     const s = queryParams.get("sort") || "";
@@ -349,7 +391,7 @@ async function route() {
     const chip =
       src === "audio" ? "audio" : g === "Nhạc tổng hợp" ? "podcast" : s === "newest" ? "live" : g ? "more" : "music";
     setActiveNav("explore", chip);
-    await renderExplore(mainEl, app, queryParams);
+    await renderExplore(mainEl, app, queryParams, navOpts);
   } else if (parts[0] === "artists" && parts[1]) {
     setActiveNav("artists", "subscriptions");
     await renderArtistDetail(mainEl, app, parts[1]);
@@ -388,8 +430,11 @@ async function route() {
     await renderAdmin(mainEl, app, parts[1] || "dashboard");
   } else {
     setActiveNav("home", "home");
-    await renderHome(mainEl, app);
+    await renderHome(mainEl, app, navOpts);
   }
+  const committed = !isStale();
+  if (committed && !isAdmin) trackVisit(pathPart, searchPart);
+  return committed;
 }
 
 let currentPath = location.pathname + location.search;
@@ -420,8 +465,8 @@ window.addEventListener("hashchange", async () => {
   }
   history.replaceState(null, "", nextPath);
   currentPath = location.pathname + location.search;
-  await route();
-  window.scrollTo({ top: 0 });
+  const committed = await route();
+  if (committed) window.scrollTo({ top: 0 });
 });
 
 window.addEventListener("popstate", async () => {
@@ -430,8 +475,8 @@ window.addEventListener("popstate", async () => {
     return;
   }
   currentPath = location.pathname + location.search;
-  await route();
-  window.scrollTo({ top: 0 });
+  const committed = await route();
+  if (committed) window.scrollTo({ top: 0 });
 });
 
 // Space key toggles play/pause when not typing in inputs

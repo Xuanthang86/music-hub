@@ -14,6 +14,7 @@ import {
   slugify,
 } from "../lib/helpers.ts";
 import { ensureCatalogIngestionSchema, runCatalogIngestion } from "../lib/catalog-ingestion.ts";
+import { getVisitAnalytics, getVisitSummaryCounts } from "../lib/analytics.ts";
 
 const ALLOWED_RIGHTS = new Set(["pending", "verified", "rejected"]);
 const ALLOWED_AI = new Set([
@@ -54,7 +55,7 @@ export async function handleAdminRoutes(
 
   // DASHBOARD
   if (sub === "dashboard" && method === "GET") {
-    const [counts, genreStats, recentSongs, recentAudit, openReports] = await Promise.all([
+    const [counts, visitCounts, genreStats, recentSongs, recentAudit, openReports] = await Promise.all([
       db
         .prepare(
           `SELECT
@@ -76,6 +77,7 @@ export async function handleAdminRoutes(
             (SELECT COALESCE(SUM(play_count),0) FROM songs) AS total_plays`
         )
         .first<Record<string, number>>(),
+      getVisitSummaryCounts(db),
       db
         .prepare(
           `SELECT COALESCE(NULLIF(genre,''), 'Chưa phân loại') AS name, COUNT(*) AS count
@@ -102,7 +104,7 @@ export async function handleAdminRoutes(
     ]);
 
     return json({
-      counts: counts ?? {},
+      counts: { ...(counts ?? {}), ...visitCounts },
       storage_quota_bytes: 0,
       media_storage_mode: "official_embeds_only",
       genres: genreStats.results,
@@ -110,6 +112,14 @@ export async function handleAdminRoutes(
       recent_audit: recentAudit.results,
       open_reports: openReports.results,
     });
+  }
+
+  // VISIT ANALYTICS
+  if (sub === "analytics" && method === "GET") {
+    const rawDays = Number(url.searchParams.get("days")) || 14;
+    const days = rawDays === 7 || rawDays === 30 ? rawDays : 14;
+    const data = await getVisitAnalytics(db, days);
+    return json(data, 200, { "Cache-Control": "no-store" });
   }
 
   // SONGS LIST

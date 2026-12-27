@@ -4,7 +4,8 @@ import { kpiCard } from "./shared.js";
 
 export async function viewDashboard({ body, actionSlot }) {
   actionSlot.replaceChildren(
-    h("a", { class: "btn btn-sm btn-primary", href: "#/admin/songs", text: "Quản lý nhạc" }),
+    h("a", { class: "btn btn-sm btn-primary", href: "#/admin/analytics", text: "Lượt truy cập" }),
+    h("a", { class: "btn btn-sm", href: "#/admin/songs", text: "Quản lý nhạc" }),
     h("a", { class: "btn btn-sm", href: "#/admin/moderation", text: "Hàng đợi kiểm duyệt" })
   );
 
@@ -19,6 +20,24 @@ export async function viewDashboard({ body, actionSlot }) {
     kpiCard("Tổng lượt nghe", String(c.total_plays || 0), `${c.ai_flagged_songs || 0} bài có cảnh báo AI`),
     kpiCard("Danh mục mở rộng", String((c.artists || 0) + (c.albums || 0)), `${c.artists || 0} nghệ sĩ · ${c.albums || 0} album · ${c.genres || 0} thể loại`),
     kpiCard("Người dùng", String(c.users || 0), `${c.admins || 0} quản trị viên`)
+  );
+
+  const visitCard = h(
+    "div",
+    { class: "surface-card", style: "margin-bottom:20px" },
+    h(
+      "div",
+      { class: "visit-chart-head", style: "margin-bottom:12px" },
+      h("h2", { style: "font-size:16px", text: "Thống kê lượt truy cập" }),
+      h("a", { class: "btn btn-sm", href: "#/admin/analytics", text: "Xem chi tiết" })
+    ),
+    h(
+      "div",
+      { class: "visit-summary-grid" },
+      kpiCard("Hôm nay", String(c.visits_today || 0), `${c.unique_visitors_today || 0} khách duy nhất`),
+      kpiCard("7 ngày gần nhất", String(c.visits_7d || 0), `${c.unique_visitors_7d || 0} khách duy nhất`),
+      kpiCard("Tổng lượt ghi nhận", String(c.total_visits || 0), "Dữ liệu thực tế từ lượt truy cập")
+    )
   );
 
   const storageCard = h(
@@ -97,6 +116,7 @@ export async function viewDashboard({ body, actionSlot }) {
 
   body.replaceChildren(
     kpis,
+    visitCard,
     storageCard,
     h("div", { class: "dashboard-split" }, genreCard, recentCard),
     auditCard
