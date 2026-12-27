@@ -74,7 +74,7 @@ export async function ensureCatalogIngestionSchema(db: D1Database): Promise<void
     ["Phương Mỹ Chi Official Artist Channel","https://www.youtube.com/channel/UCGRIV5jOtKyAibhjBdIndZQ"],
     ["Trúc Nhân Official Artist Channel","https://www.youtube.com/channel/UC9c3qUdRWmMic4-5yTjvCNA"],
     ["ZuongZero Entertainment — Official Publisher","https://www.youtube.com/@zuongzeroentertainment"]
-  ];
+  ] as const;
   for (const [name,website] of initialSources) {
     await db.prepare("INSERT OR IGNORE INTO sources(name,website_url,default_license,default_license_url,verification_notes,trusted) VALUES(?,?,?,?,?,1)")
       .bind(name,website,"YouTube official embed — quyền cần xác minh theo từng video","https://www.youtube.com/t/terms",
@@ -86,7 +86,7 @@ export async function ensureCatalogIngestionSchema(db: D1Database): Promise<void
     ["HIEUTHUHAI","UCe8b9jSSD-bNabF4hkNN5PQ","Rap Việt",1],
     ["Phương Mỹ Chi","UCGRIV5jOtKyAibhjBdIndZQ","Nhạc Việt Nam",2],
     ["Trúc Nhân","UC9c3qUdRWmMic4-5yTjvCNA","Nhạc Việt Nam",3]
-  ];
+  ] as const;
   for (const [channelName,channelId,genre,sourceIndex] of feedSeeds) {
     const source = await db.prepare("SELECT id FROM sources WHERE name=?").bind(initialSources[sourceIndex][0]).first<{id:number}>();
     if (!source) continue;
