@@ -1,6 +1,4 @@
 import {
-  MAX_TOTAL_BYTES,
-  detectAudioMime,
   ensureArtistId,
   ensureGenre,
   extractYouTubeId,
@@ -8,13 +6,11 @@ import {
   fold,
   getAllSettings,
   getSetting,
-  hex,
   isHttpsUrl,
   json,
   logAudit,
   parseJsonBody,
   safeExternalUrl,
-  saveImageToR2,
   slugify,
 } from "../lib/helpers.ts";
 
@@ -74,6 +70,7 @@ export async function handleAdminRoutes(
             (SELECT COUNT(*) FROM playlists) AS playlists,
             (SELECT COUNT(*) FROM copyright_reports WHERE status IN ('open','reviewing')) AS open_reports,
             (SELECT COALESCE(SUM(size),0) FROM songs) AS storage_bytes,
+            (SELECT COUNT(*) FROM songs WHERE COALESCE(source_type,'audio')<>'youtube') AS legacy_audio_songs,
             (SELECT COALESCE(SUM(play_count),0) FROM songs) AS total_plays`
         )
         .first<Record<string, number>>(),
@@ -104,7 +101,8 @@ export async function handleAdminRoutes(
 
     return json({
       counts: counts ?? {},
-      storage_quota_bytes: MAX_TOTAL_BYTES,
+      storage_quota_bytes: 0,
+      media_storage_mode: "official_embeds_only",
       genres: genreStats.results,
       recent_songs: recentSongs.results,
       recent_audit: recentAudit.results,
@@ -171,148 +169,44 @@ export async function handleAdminRoutes(
     return json({ items: rows.results, total: total ?? 0, page, limit });
   }
 
-  // SONGS CREATE (UPLOAD OR YOUTUBE EMBED)
+  // SONGS CREATE (OFFICIAL YOUTUBE EMBED; NO SERVER MEDIA STORAGE)
   if (sub === "songs" && method === "POST") {
-    const maxMb = Math.max(1, Math.min(15, Number(await getSetting(db, "max_upload_mb", "15")) || 15));
-    const maxFile = maxMb * 1e6;
-    if (Number(req.headers.get("Content-Length")) > maxFile + 4e6) {
-      return fail(`Tệp vượt quá giới hạn ${maxMb} MB`, 413);
-    }
-
     const ct = req.headers.get("Content-Type") || "";
-    let file: File | null = null;
-    let coverFile: File | null = null;
     const fields: Record<string, string> = {};
     if (ct.includes("multipart/form-data")) {
-      const f = await req.formData();
-      for (const [k, v] of f.entries()) {
-        if (k === "file" && typeof v !== "string") file = v as unknown as File;
-        else if (k === "cover" && typeof v !== "string") coverFile = v as unknown as File;
-        else if (typeof v === "string") fields[k] = v.trim();
-      }
+      const form = await req.formData();
+      for (const [key, value] of form.entries()) if (typeof value === "string") fields[key] = value.trim();
     } else {
-      const b = await parseJsonBody<Record<string, unknown>>(req);
-      if (!b) return fail("Dữ liệu không hợp lệ");
-      for (const [k, v] of Object.entries(b)) fields[k] = String(v ?? "").trim();
+      const body = await parseJsonBody<Record<string, unknown>>(req);
+      if (!body) return fail("Dữ liệu không hợp lệ");
+      for (const [key, value] of Object.entries(body)) fields[key] = String(value ?? "").trim();
     }
-
-    const getStr = (k: string, max = 500) => (fields[k] ?? "").slice(0, max);
-    const sourceType = getStr("source_type", 20) === "youtube" ? "youtube" : "audio";
-    const youtubeId = sourceType === "youtube" ? extractYouTubeId(getStr("youtube_id", 300) || getStr("source_url", 500)) : "";
+    const getStr = (key: string, max = 500) => (fields[key] ?? "").slice(0, max);
+    const youtubeId = extractYouTubeId(getStr("youtube_id", 300) || getStr("source_url", 500));
     const title = getStr("title", 200);
     const artist = getStr("artist", 120);
     const genre = getStr("genre", 80);
-    const sourceUrl =
-      getStr("source_url", 500) || (youtubeId ? `https://www.youtube.com/watch?v=${youtubeId}` : "");
-    const license =
-      getStr("license", 160) || (sourceType === "youtube" ? "YouTube Embed (Chính thức)" : "");
-    const licenseUrl =
-      getStr("license_url", 500) || (sourceType === "youtube" ? "https://www.youtube.com/t/terms" : "");
+    const sourceUrl = getStr("source_url", 500) || (youtubeId ? `https://www.youtube.com/watch?v=${youtubeId}` : "");
+    const license = getStr("license", 160) || "YouTube Embed (Chính thức)";
+    const licenseUrl = getStr("license_url", 500) || "https://www.youtube.com/t/terms";
     const attribution = getStr("attribution", 500);
     const aiDeclaration = getStr("ai_declaration", 500);
     const description = getStr("description", 1000);
     const duration = Math.max(0, Math.min(36000, Math.round(Number(getStr("duration", 12)) || 0)));
     const albumId = Number(getStr("album_id", 12)) || null;
     const sourceId = Number(getStr("source_id", 12)) || null;
-
-    if (!title || !artist || !sourceUrl || !license || !licenseUrl || !attribution || !aiDeclaration) {
-      return fail("Vui lòng điền đầy đủ các trường thông tin bắt buộc");
-    }
-    if (!isHttpsUrl(sourceUrl) || !isHttpsUrl(licenseUrl)) {
-      return fail("URL nguồn và URL giấy phép phải bắt đầu bằng https://");
-    }
-
-    let r2Key = "";
-    let checksum = "";
-    let mime = "";
-    let size = 0;
-    let coverKey = "";
-
-    if (coverFile && coverFile.size > 0) {
-      try {
-        const saved = await saveImageToR2(env, coverFile);
-        coverKey = saved.key;
-      } catch (err) {
-        return fail(err instanceof Error ? err.message : "Ảnh bìa không hợp lệ");
-      }
-    }
-
-    if (sourceType === "youtube") {
-      if (!youtubeId) {
-        return fail("Vui lòng nhập liên kết YouTube hoặc mã video (11 ký tự) hợp lệ");
-      }
-      r2Key = `yt_${youtubeId}`;
-      checksum = `yt_${youtubeId}`;
-      mime = "video/youtube";
-      size = 0;
-      if (await db.prepare("SELECT 1 FROM songs WHERE checksum=?").bind(checksum).first()) {
-        return fail("Video YouTube này đã tồn tại trong thư viện", 409);
-      }
-    } else {
-      if (!file || !file.size || file.size > maxFile) {
-        return fail(`Vui lòng chọn tệp âm thanh hợp lệ (tối đa ${maxMb} MB)`);
-      }
-      const buf = await file.arrayBuffer();
-      mime = detectAudioMime(buf);
-      if (!mime) return fail("Chỉ hỗ trợ tệp âm thanh MP3, OGG, FLAC hoặc WAV");
-      const used = (await db.prepare("SELECT COALESCE(SUM(size),0) AS n FROM songs").first<number>("n")) ?? 0;
-      if (used + file.size > MAX_TOTAL_BYTES) {
-        return fail("Đã chạm ngưỡng dung lượng an toàn dưới mức miễn phí R2 (9 GB)", 507);
-      }
-      checksum = hex(await crypto.subtle.digest("SHA-256", buf));
-      if (await db.prepare("SELECT 1 FROM songs WHERE checksum=?").bind(checksum).first()) {
-        return fail("Tệp âm thanh này đã tồn tại trong thư viện (trùng mã kiểm tra SHA-256)", 409);
-      }
-      r2Key = checksum;
-      size = file.size;
-      await env.R2.put(r2Key, buf);
-    }
-
+    const coverUrl = safeExternalUrl(getStr("cover_url", 500));
+    if (!youtubeId || extractYouTubeId(sourceUrl) !== youtubeId) return fail("Chỉ hỗ trợ liên kết hoặc mã video YouTube hợp lệ.");
+    if (!title || !artist || !attribution || !aiDeclaration) return fail("Vui lòng điền tên bài hát, nghệ sĩ, ghi công và khai báo AI.");
+    if (!isHttpsUrl(sourceUrl) || !isHttpsUrl(licenseUrl)) return fail("URL nguồn và URL giấy phép phải bắt đầu bằng https://");
+    if (await db.prepare("SELECT 1 FROM songs WHERE checksum=?").bind(`yt_${youtubeId}`).first()) return fail("Video YouTube này đã tồn tại trong thư viện", 409);
     const artistId = await ensureArtistId(db, artist);
     if (genre) await ensureGenre(db, genre);
-
     const search = fold(`${title} ${artist} ${genre} ${description}`);
-    const r = await db
-      .prepare(
-        `INSERT INTO songs(title,artist,genre,source_url,license,license_url,attribution,ai_declaration,search,r2_key,checksum,mime,size,artist_id,album_id,source_id,duration,description,cover_key,source_type,youtube_id)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
-      )
-      .bind(
-        title,
-        artist,
-        genre,
-        sourceUrl,
-        license,
-        licenseUrl,
-        attribution,
-        aiDeclaration,
-        search,
-        r2Key,
-        checksum,
-        mime,
-        size,
-        artistId,
-        albumId,
-        sourceId,
-        duration,
-        description,
-        coverKey,
-        sourceType,
-        youtubeId
-      )
-      .run();
-
-    await logAudit(
-      db,
-      me,
-      sourceType === "youtube" ? "song.add_youtube" : "song.upload",
-      "song",
-      r.meta.last_row_id,
-      `${sourceType === "youtube" ? "Thêm nhúng YouTube" : "Tải lên bài hát"}: ${title} — ${artist}`
-    );
+    const r = await db.prepare(`INSERT INTO songs(title,artist,genre,source_url,license,license_url,attribution,ai_declaration,search,r2_key,checksum,mime,size,artist_id,album_id,source_id,duration,description,cover_key,source_type,youtube_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(title,artist,genre,sourceUrl,license,licenseUrl,attribution,aiDeclaration,search,`yt_${youtubeId}`,`yt_${youtubeId}`,"video/youtube",0,artistId,albumId,sourceId,duration,description,coverUrl,"youtube",youtubeId).run();
+    await logAudit(db, me, "song.add_youtube", "song", r.meta.last_row_id, `Thêm video YouTube: ${title} — ${artist}`);
     return json({ ok: true, id: r.meta.last_row_id }, 201);
   }
-
   // SONG UPDATE / DELETE
   const songMatch = sub.match(/^songs\/(\d+)$/);
   if (songMatch && (method === "PATCH" || method === "DELETE")) {
@@ -328,7 +222,7 @@ export async function handleAdminRoutes(
       await db.prepare("DELETE FROM listening_history WHERE song_id=?").bind(id).run();
       await db.prepare("DELETE FROM playlist_items WHERE song_id=?").bind(id).run();
       await db.prepare("DELETE FROM songs WHERE id=?").bind(id).run();
-      if (existing.source_type !== "youtube" && existing.r2_key && !existing.r2_key.startsWith("yt_")) {
+      if (env.R2 && existing.source_type !== "youtube" && existing.r2_key && !existing.r2_key.startsWith("yt_")) {
         await env.R2.delete(existing.r2_key).catch(() => {});
       }
       await logAudit(db, me, "song.delete", "song", id, `Xóa bài hát: ${existing.title}`);
@@ -337,12 +231,10 @@ export async function handleAdminRoutes(
 
     const ct = req.headers.get("Content-Type") || "";
     let fields: Record<string, string> = {};
-    let coverFile: File | null = null;
     if (ct.includes("multipart/form-data")) {
       const f = await req.formData();
       for (const [k, v] of f.entries()) {
-        if (k === "cover" && typeof v !== "string") coverFile = v as unknown as File;
-        else if (typeof v === "string") fields[k] = v.trim();
+        if (typeof v === "string") fields[k] = v.trim();
       }
     } else {
       const b = await parseJsonBody<Record<string, unknown>>(req);
@@ -370,37 +262,28 @@ export async function handleAdminRoutes(
       return fail("URL nguồn và giấy phép phải là https://");
     }
 
-    let coverKey = existing.cover_key || "";
-    if (coverFile && coverFile.size > 0) {
-      try {
-        coverKey = (await saveImageToR2(env, coverFile)).key;
-      } catch (err) {
-        return fail(err instanceof Error ? err.message : "Ảnh bìa không hợp lệ");
-      }
-    } else if (fields.remove_cover === "1") {
-      coverKey = "";
-    }
+    if (fields.cover_url && !isHttpsUrl(fields.cover_url)) return fail("URL ảnh bìa phải bắt đầu bằng https://");
+    const coverKey = fields.remove_cover === "1" ? "" : safeExternalUrl(fields.cover_url ?? "") || existing.cover_key || "";
 
     const artistId = await ensureArtistId(db, artist);
     if (genre) await ensureGenre(db, genre);
     const search = fold(`${title} ${artist} ${genre} ${description}`);
 
-    const youtubeId =
-      existing.source_type === "youtube"
-        ? extractYouTubeId(fields.youtube_id ?? "") || existing.youtube_id || ""
-        : existing.youtube_id || "";
+    const youtubeId = extractYouTubeId(fields.youtube_id ?? fields.source_url ?? "");
+    if (!youtubeId) return fail("Bài hát cũ cần được cập nhật bằng liên kết YouTube hợp lệ để tiếp tục phát khi không có R2.");
+    const youtubeUrl = `https://www.youtube.com/watch?v=${youtubeId}`;
 
     await db
       .prepare(
         `UPDATE songs SET title=?,artist=?,genre=?,source_url=?,license=?,license_url=?,attribution=?,ai_declaration=?,
-          search=?,artist_id=?,album_id=?,source_id=?,duration=?,description=?,cover_key=?,youtube_id=?,updated_at=CURRENT_TIMESTAMP
+          search=?,artist_id=?,album_id=?,source_id=?,duration=?,description=?,cover_key=?,youtube_id=?,source_type='youtube',r2_key=?,checksum=?,mime='video/youtube',size=0,updated_at=CURRENT_TIMESTAMP
          WHERE id=?`
       )
       .bind(
         title,
         artist,
         genre,
-        sourceUrl,
+        youtubeUrl,
         license,
         licenseUrl,
         attribution,
@@ -413,6 +296,8 @@ export async function handleAdminRoutes(
         description,
         coverKey,
         youtubeId,
+        `yt_${youtubeId}`,
+        `yt_${youtubeId}`,
         id
       )
       .run();
@@ -930,80 +815,38 @@ export async function handleAdminRoutes(
   return fail("Không tìm thấy đường dẫn quản trị", 404);
 }
 
-async function parseArtistPayload(req: Request, env: Env, currentAvatarKey = "") {
+async function parseArtistPayload(req: Request, _env: Env, currentAvatarKey = "") {
   const ct = req.headers.get("Content-Type") || "";
-  let fields: Record<string, string> = {};
-  let avatarFile: File | null = null;
+  const fields: Record<string, string> = {};
   if (ct.includes("multipart/form-data")) {
-    const f = await req.formData();
-    for (const [k, v] of f.entries()) {
-      if (k === "avatar" && typeof v !== "string") avatarFile = v as unknown as File;
-      else if (typeof v === "string") fields[k] = v.trim();
-    }
+    const form = await req.formData();
+    for (const [key, value] of form.entries()) if (typeof value === "string") fields[key] = value.trim();
   } else {
-    const b = await parseJsonBody<Record<string, unknown>>(req);
-    if (!b) return fail("Dữ liệu không hợp lệ");
-    for (const [k, v] of Object.entries(b)) fields[k] = String(v ?? "").trim();
+    const body = await parseJsonBody<Record<string, unknown>>(req);
+    if (!body) return fail("Dữ liệu không hợp lệ");
+    for (const [key, value] of Object.entries(body)) fields[key] = String(value ?? "").trim();
   }
   const name = (fields.name ?? "").slice(0, 120);
   if (!name) return fail("Cần nhập tên nghệ sĩ");
-  let avatarKey = currentAvatarKey;
-  if (avatarFile && avatarFile.size > 0) {
-    try {
-      avatarKey = (await saveImageToR2(env, avatarFile)).key;
-    } catch (err) {
-      return fail(err instanceof Error ? err.message : "Ảnh đại diện không hợp lệ");
-    }
-  } else if (fields.remove_avatar === "1") {
-    avatarKey = "";
-  }
-  return {
-    name,
-    bio: (fields.bio ?? "").slice(0, 1500),
-    country: (fields.country ?? "").slice(0, 80),
-    website_url: safeExternalUrl(fields.website_url ?? ""),
-    avatar_key: avatarKey,
-    avatar_url: safeExternalUrl(fields.avatar_url ?? ""),
-    featured: fields.featured === "1" || fields.featured === "true" ? 1 : 0,
-  };
+  if (fields.avatar_url && !isHttpsUrl(fields.avatar_url)) return fail("URL ảnh đại diện phải bắt đầu bằng https://");
+  return { name, bio: (fields.bio ?? "").slice(0, 1500), country: (fields.country ?? "").slice(0, 80), website_url: safeExternalUrl(fields.website_url ?? ""), avatar_key: fields.remove_avatar === "1" ? "" : currentAvatarKey, avatar_url: safeExternalUrl(fields.avatar_url ?? ""), featured: fields.featured === "1" || fields.featured === "true" ? 1 : 0 };
 }
 
-async function parseAlbumPayload(req: Request, env: Env, currentCoverKey = "") {
+async function parseAlbumPayload(req: Request, _env: Env, currentCoverKey = "") {
   const ct = req.headers.get("Content-Type") || "";
-  let fields: Record<string, string> = {};
-  let coverFile: File | null = null;
+  const fields: Record<string, string> = {};
   if (ct.includes("multipart/form-data")) {
-    const f = await req.formData();
-    for (const [k, v] of f.entries()) {
-      if (k === "cover" && typeof v !== "string") coverFile = v as unknown as File;
-      else if (typeof v === "string") fields[k] = v.trim();
-    }
+    const form = await req.formData();
+    for (const [key, value] of form.entries()) if (typeof value === "string") fields[key] = value.trim();
   } else {
-    const b = await parseJsonBody<Record<string, unknown>>(req);
-    if (!b) return fail("Dữ liệu không hợp lệ");
-    for (const [k, v] of Object.entries(b)) fields[k] = String(v ?? "").trim();
+    const body = await parseJsonBody<Record<string, unknown>>(req);
+    if (!body) return fail("Dữ liệu không hợp lệ");
+    for (const [key, value] of Object.entries(body)) fields[key] = String(value ?? "").trim();
   }
   const title = (fields.title ?? "").slice(0, 160);
   if (!title) return fail("Cần nhập tên album");
-  let coverKey = currentCoverKey;
-  if (coverFile && coverFile.size > 0) {
-    try {
-      coverKey = (await saveImageToR2(env, coverFile)).key;
-    } catch (err) {
-      return fail(err instanceof Error ? err.message : "Ảnh bìa album không hợp lệ");
-    }
-  } else if (fields.remove_cover === "1") {
-    coverKey = "";
-  }
+  if (fields.cover_url && !isHttpsUrl(fields.cover_url)) return fail("URL ảnh bìa album phải bắt đầu bằng https://");
   const rawYear = Number(fields.release_year);
   const releaseYear = Number.isInteger(rawYear) && rawYear >= 1900 && rawYear <= 2100 ? rawYear : null;
-  return {
-    title,
-    artist_id: Number(fields.artist_id) || null,
-    artist_name: (fields.artist_name ?? "").slice(0, 120),
-    release_year: releaseYear,
-    description: (fields.description ?? "").slice(0, 1000),
-    cover_key: coverKey,
-    cover_url: safeExternalUrl(fields.cover_url ?? ""),
-  };
+  return { title, artist_id: Number(fields.artist_id) || null, artist_name: (fields.artist_name ?? "").slice(0, 120), release_year: releaseYear, description: (fields.description ?? "").slice(0, 1000), cover_key: fields.remove_cover === "1" ? "" : currentCoverKey, cover_url: safeExternalUrl(fields.cover_url ?? "") };
 }
