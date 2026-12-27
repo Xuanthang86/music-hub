@@ -3,6 +3,7 @@ import { handleAdminRoutes } from "./routes/admin.ts";
 import { handleAuthRoutes } from "./routes/auth.ts";
 import { handlePublicRoutes } from "./routes/public.ts";
 import { handleUserRoutes } from "./routes/user.ts";
+import { runCatalogIngestion } from "./lib/catalog-ingestion.ts";
 
 async function api(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url);
@@ -77,5 +78,12 @@ async function handleWithRecovery(req: Request, env: Env): Promise<Response> {
 
 export default {
   fetch: (req: Request, env: Env) => handleWithRecovery(req, env),
+  scheduled: (_controller: { cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }) => {
+    ctx.waitUntil(
+      runCatalogIngestion(env.DB).catch((error) => {
+        console.error("Music Hub scheduled catalog ingestion failed:", error);
+      })
+    );
+  },
 };
 
