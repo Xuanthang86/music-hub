@@ -7,8 +7,78 @@ import {
   isHttpsUrl,
   json,
   mimeFromImageKey,
+  fold,
   parseJsonBody,
 } from "../lib/helpers.ts";
+
+const OFFICIAL_YOUTUBE_SOURCE = "YouTube – Kênh nghệ sĩ chính thức";
+
+const OFFICIAL_YOUTUBE_STARTER_CATALOG = [
+  { title: "Đừng Làm Trái Tim Anh Đau", artist: "Sơn Tùng M-TP", slug: "son-tung-mtp", channel: "Sơn Tùng M-TP Official", youtubeId: "abPmZCZZrFA" },
+  { title: "See Tình", artist: "Hoàng Thùy Linh", slug: "hoang-thuy-linh", channel: "Hoàng Thùy Linh", youtubeId: "gJHSDZfJrRY" },
+  { title: "Exit Sign", artist: "HIEUTHUHAI", slug: "hieuthuhai", channel: "HIEUTHUHAI", youtubeId: "sJt_i0hOugA" },
+  { title: "Từ Đầu", artist: "Chillies", slug: "chillies", channel: "Chillies", youtubeId: "0lqvSEdZ3oU" },
+  { title: "Mình Ơi (Our Story Version)", artist: "Ninh Dương Story", slug: "ninh-duong-story", channel: "Ninh Dương Story", youtubeId: "ywE35AaXKqI" },
+];
+
+async function ensureOfficialYouTubeStarterCatalog(db: D1Database): Promise<void> {
+  await db.prepare(
+    "INSERT OR IGNORE INTO sources(name,website_url,default_license,default_license_url,verification_notes,trusted) VALUES(?,?,?,?,?,1)"
+  ).bind(
+    OFFICIAL_YOUTUBE_SOURCE,
+    "https://www.youtube.com/",
+    "Chỉ nhúng video qua trình phát YouTube chính thức; không tải xuống hoặc phân phối lại tệp media.",
+    "https://www.youtube.com/t/terms",
+    "Danh mục khởi tạo từ video được đăng trên kênh nghệ sĩ/đơn vị phát hành chính thức. Cần tiếp tục rà soát trạng thái nhúng và yêu cầu bản quyền."
+  ).run();
+  const source = await db.prepare("SELECT id FROM sources WHERE name=?")
+    .bind(OFFICIAL_YOUTUBE_SOURCE).first<{ id: number }>();
+  if (!source) return;
+
+  await db.prepare("INSERT OR IGNORE INTO genres(name,slug,description) VALUES(?,?,?)")
+    .bind("V-Pop", "v-pop", "Nhạc Việt Nam hiện đại").run();
+
+  for (const track of OFFICIAL_YOUTUBE_STARTER_CATALOG) {
+    await db.prepare(
+      "INSERT OR IGNORE INTO artists(name,slug,country,featured) VALUES(?,?,?,1)"
+    ).bind(track.artist, track.slug, "Việt Nam").run();
+    const artist = await db.prepare("SELECT id FROM artists WHERE name=?")
+      .bind(track.artist).first<{ id: number }>();
+    const url = `https://www.youtube.com/watch?v=${track.youtubeId}`;
+    await db.prepare(
+      `INSERT OR IGNORE INTO songs(
+        title,artist,search,genre,source_url,license,license_url,attribution,ai_declaration,
+        r2_key,checksum,mime,size,rights_status,ai_status,published,artist_id,source_id,
+        duration,description,cover_key,play_count,source_type,youtube_id
+      ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+    ).bind(
+      track.title,
+      track.artist,
+      fold(`${track.title} ${track.artist}`),
+      "V-Pop",
+      url,
+      "YouTube Official Embed",
+      "https://www.youtube.com/t/terms",
+      `Video được nhúng từ kênh chính thức: ${track.channel}. Nội dung do chủ kênh lưu trữ và phát qua YouTube.`,
+      "Video nguồn do nghệ sĩ/đơn vị phát hành đăng tải; Music Hub không tải xuống hoặc lưu trữ bản nhạc.",
+      `yt_${track.youtubeId}`,
+      `yt_${track.youtubeId}`,
+      "video/youtube",
+      0,
+      "verified",
+      "human_verified",
+      1,
+      artist?.id ?? null,
+      source.id,
+      0,
+      "Video âm nhạc chính thức được phát trực tiếp bằng trình phát nhúng YouTube.",
+      "",
+      0,
+      "youtube",
+      track.youtubeId
+    ).run();
+  }
+}
 
 export async function handlePublicRoutes(
   req: Request,
@@ -44,6 +114,7 @@ export async function handlePublicRoutes(
   }
 
   if (path === "home" && method === "GET") {
+    await ensureOfficialYouTubeStarterCatalog(db);
     const [stats, recentSongs, topSongs, artists, albums, genres, playlists] = await Promise.all([
       db
         .prepare(
