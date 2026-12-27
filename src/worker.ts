@@ -80,7 +80,7 @@ export default {
   fetch: (req: Request, env: Env) => handleWithRecovery(req, env),
   scheduled: (_controller: { cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }) => {
     ctx.waitUntil(
-      runCatalogIngestion(env.DB).catch((error) => {
+      runCatalogIngestion(env.DB, env.YOUTUBE_API_KEY || "").catch((error) => {
         console.error("Music Hub scheduled catalog ingestion failed:", error);
       })
     );
