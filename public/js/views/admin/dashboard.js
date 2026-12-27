@@ -10,9 +10,7 @@ export async function viewDashboard({ body, actionSlot }) {
 
   const data = await get("admin/dashboard");
   const c = data.counts || {};
-  const quota = data.storage_quota_bytes || 9e9;
-  const used = c.storage_bytes || 0;
-  const pct = Math.min(100, Math.round((used / quota) * 1000) / 10);
+  const legacyAudio = Number(c.legacy_audio_songs || 0);
 
   const kpis = h(
     "div",
@@ -26,14 +24,9 @@ export async function viewDashboard({ body, actionSlot }) {
   const storageCard = h(
     "div",
     { class: "surface-card", style: "margin-bottom:20px" },
-    h(
-      "div",
-      { style: "display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px" },
-      h("h2", { style: "font-size:16px", text: "Dung lượng lưu trữ âm thanh (ngưỡng an toàn 9 GB dưới hạn mức R2)" }),
-      h("span", { class: "mono", style: "font-size:13px;color:var(--ink-secondary)", text: `${formatBytes(used)} / ${formatBytes(quota)} (${pct}%)` })
-    ),
-    h("div", { class: "meter-bar" }, h("div", { class: "meter-fill", style: `width:${Math.max(used > 0 ? 1 : 0, pct)}%` })),
-    h("p", { style: "font-size:12px;color:var(--ink-muted)", text: "Lưu ý: Hạn mức lưu trữ được chặn tự động ở 9 GB để giảm rủi ro phát sinh chi phí. Vẫn nên theo dõi số lượng yêu cầu đọc/ghi trên bảng Billing của Cloudflare." })
+    h("h2", { style: "font-size:16px;margin-bottom:8px", text: "Chế độ lưu trữ không sử dụng R2" }),
+    h("p", { style: "font-size:13px;color:var(--ink-secondary);line-height:1.6", text: "Bài hát mới sử dụng trình phát nhúng chính thức; ảnh bìa, ảnh nghệ sĩ và album sử dụng URL HTTPS. Không tải tệp media lên Cloudflare R2." }),
+    legacyAudio ? h("p", { style: "font-size:13px;color:var(--danger,#b45309);margin-top:8px", text: `${legacyAudio} bản ghi âm thanh cũ vẫn được giữ trong D1 nhưng cần cập nhật sang liên kết YouTube để tiếp tục phát khi không có kho lưu trữ cũ.` }) : null
   );
 
   const maxGenre = Math.max(1, ...(data.genres || []).map((g) => g.count || 0));
@@ -61,7 +54,7 @@ export async function viewDashboard({ body, actionSlot }) {
   const recentCard = h(
     "div",
     { class: "surface-card" },
-    h("h2", { style: "font-size:16px;margin-bottom:12px", text: "Bài hát tải lên gần đây" }),
+    h("h2", { style: "font-size:16px;margin-bottom:12px", text: "Bài hát được thêm gần đây" }),
     (data.recent_songs || []).length
       ? h(
           "div",
@@ -79,7 +72,7 @@ export async function viewDashboard({ body, actionSlot }) {
             )
           )
         )
-      : h("p", { style: "font-size:13px;color:var(--ink-muted)", text: "Chưa có bài hát nào được tải lên." })
+      : h("p", { style: "font-size:13px;color:var(--ink-muted)", text: "Chưa có bài hát nào." })
   );
 
   const reportCard = h(
