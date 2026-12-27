@@ -21,16 +21,13 @@ export async function ensureCatalogIngestionSchema(db: D1Database): Promise<void
     song_id INTEGER REFERENCES songs(id) ON DELETE SET NULL,
     discovered_at TEXT DEFAULT CURRENT_TIMESTAMP, reviewed_at TEXT
   )`).run();
-  const feedColumns = await db.prepare("PRAGMA table_info(source_feeds)").all<{name:string}>();
-  if (!feedColumns.results.some((column) => column.name === "uploads_playlist_id")) {
-    await db.prepare("ALTER TABLE source_feeds ADD COLUMN uploads_playlist_id TEXT NOT NULL DEFAULT ''").run();
-  }
-  if (!feedColumns.results.some((column) => column.name === "next_page_token")) {
-    await db.prepare("ALTER TABLE source_feeds ADD COLUMN next_page_token TEXT NOT NULL DEFAULT ''").run();
-  }
-  const candidateColumns = await db.prepare("PRAGMA table_info(catalog_candidates)").all<{name:string}>();
-  if (!candidateColumns.results.some((column) => column.name === "embed_status")) {
-    await db.prepare("ALTER TABLE catalog_candidates ADD COLUMN embed_status TEXT NOT NULL DEFAULT 'unknown'").run();
+  const schemaReady = await db.prepare("SELECT value FROM settings WHERE key='catalog_ingestion_schema_v1'").first<{value:string}>();
+  if (schemaReady?.value !== "1") {
+    try { await db.prepare("ALTER TABLE source_feeds ADD COLUMN uploads_playlist_id TEXT NOT NULL DEFAULT ''").run(); } catch { /* already exists */ }
+    try { await db.prepare("ALTER TABLE source_feeds ADD COLUMN next_page_token TEXT NOT NULL DEFAULT ''").run(); } catch { /* already exists */ }
+    try { await db.prepare("ALTER TABLE catalog_candidates ADD COLUMN embed_status TEXT NOT NULL DEFAULT 'unknown'").run(); } catch { /* already exists */ }
+    await db.prepare("INSERT OR REPLACE INTO settings(key,value,description) VALUES(?,?,?)")
+      .bind("catalog_ingestion_schema_v1","1","Schema bổ sung cho phân trang và xác minh nhúng.").run();
   }
   await db.prepare("CREATE INDEX IF NOT EXISTS source_feeds_enabled_idx ON source_feeds(enabled,id)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS catalog_candidates_status_idx ON catalog_candidates(status,discovered_at DESC)").run();
