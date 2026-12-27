@@ -37,6 +37,46 @@ export async function ensureCatalogIngestionSchema(db: D1Database): Promise<void
   for (const [name,slug,description] of defaults) {
     await db.prepare("INSERT OR IGNORE INTO genres(name,slug,description) VALUES(?,?,?)").bind(name,slug,description).run();
   }
+
+  // Initial, verifiable Official Artist Channel feeds. New videos still enter review only.
+  const initialSources = [
+    ["Sơn Tùng M-TP Official Artist Channel","https://www.youtube.com/channel/UClyA28-01x4z60eWQ2kiNbA"],
+    ["HIEUTHUHAI Official Artist Channel","https://www.youtube.com/channel/UCe8b9jSSD-bNabF4hkNN5PQ"],
+    ["ZuongZero Entertainment — Official Publisher","https://www.youtube.com/@zuongzeroentertainment"]
+  ];
+  for (const [name,website] of initialSources) {
+    await db.prepare(
+      "INSERT OR IGNORE INTO sources(name,website_url,default_license,default_license_url,verification_notes,trusted) VALUES(?,?,?,?,?,1)"
+    ).bind(name,website,"YouTube official embed — quyền cần xác minh theo từng video","https://www.youtube.com/t/terms",
+      "Nguồn/kênh chính thức được đăng ký để phát hiện metadata. Không mặc định cấp quyền khai thác; từng video phải được kiểm duyệt trước khi xuất bản.").run();
+  }
+  const feedSeeds = [
+    ["Sơn Tùng M-TP Official","UClyA28-01x4z60eWQ2kiNbA","Nhạc Việt Nam"],
+    ["HIEUTHUHAI","UCe8b9jSSD-bNabF4hkNN5PQ","Rap Việt"]
+  ];
+  for (const [channelName,channelId,genre] of feedSeeds) {
+    const source = await db.prepare("SELECT id FROM sources WHERE name=?").bind(
+      channelName === "Sơn Tùng M-TP Official" ? initialSources[0][0] : initialSources[1][0]
+    ).first<{id:number}>();
+    if (!source) continue;
+    const feedUrl = YOUTUBE_FEED_PREFIX + channelId;
+    await db.prepare(
+      "INSERT OR IGNORE INTO source_feeds(source_id,channel_name,channel_id,feed_url,genre,enabled) VALUES(?,?,?,?,?,1)"
+    ).bind(source.id,channelName,channelId,feedUrl,genre).run();
+  }
+
+  // Explicitly requested hot-trend song; held for manual rights review.
+  const publisher = await db.prepare(
+    "SELECT id FROM sources WHERE name=?"
+  ).bind("ZuongZero Entertainment — Official Publisher").first<{id:number}>();
+  if (publisher) {
+    await db.prepare(
+      `INSERT OR IGNORE INTO catalog_candidates
+       (external_id,source_id,title,artist,channel_name,genre,source_url,external_published_at)
+       VALUES(?,?,?,?,?,?,?,?)`
+    ).bind("GyZQVegGqD0",publisher.id,"Thành Đô","GUrbane","ZuongZero Entertainment",
+      "Hot trend","https://www.youtube.com/watch?v=GyZQVegGqD0","2025-10-10").run();
+  }
 }
 
 function decodeXml(value: string): string {
