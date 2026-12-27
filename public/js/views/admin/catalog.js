@@ -9,7 +9,6 @@ export async function viewArtists({ body, actionSlot }) {
     const countryIn = h("input", { class: "input", type: "text", value: artist?.country || "", placeholder: "Việt Nam, Quốc tế..." });
     const webIn = h("input", { class: "input", type: "url", value: artist?.website_url || "", placeholder: "https://..." });
     const bioIn = h("textarea", { class: "textarea" }, artist?.bio || "");
-    const avatarFile = h("input", { class: "input", type: "file", accept: "image/jpeg,image/png,image/webp,image/gif" });
     const avatarUrl = h("input", { class: "input", type: "url", value: artist?.avatar_url || "", placeholder: "https://... (tùy chọn)" });
     const featured = h("input", { type: "checkbox", checked: Boolean(artist?.featured) });
 
@@ -29,7 +28,6 @@ export async function viewArtists({ body, actionSlot }) {
               fd.append("bio", bioIn.value.trim());
               fd.append("avatar_url", avatarUrl.value.trim());
               fd.append("featured", featured.checked ? "1" : "0");
-              if (avatarFile.files?.[0]) fd.append("avatar", avatarFile.files[0]);
               if (isEdit) await patch(`admin/artists/${artist.id}`, fd);
               else await post("admin/artists", fd);
               closeModal();
@@ -44,8 +42,7 @@ export async function viewArtists({ body, actionSlot }) {
         h("div", { class: "field" }, h("label", { text: "Quốc gia" }), countryIn),
         h("div", { class: "field full" }, h("label", { text: "Website (https://)" }), webIn),
         h("div", { class: "field full" }, h("label", { text: "Tiểu sử ngắn" }), bioIn),
-        h("div", { class: "field" }, h("label", { text: "Tải ảnh đại diện" }), avatarFile),
-        h("div", { class: "field" }, h("label", { text: "Hoặc URL ảnh (https://)" }), avatarUrl),
+        h("div", { class: "field" }, h("label", { text: "URL ảnh HTTPS (không tải lên máy chủ)" }), avatarUrl),
         h("div", { class: "full" }, h("label", { class: "check-row" }, featured, "Đánh dấu nghệ sĩ nổi bật")),
         h("div", { class: "form-actions full" }, h("button", { class: "btn", type: "button", onClick: requestCloseModal, text: "Hủy" }), h("button", { class: "btn btn-primary", type: "submit", text: "Lưu" }))
       ),
@@ -130,7 +127,6 @@ export async function viewAlbums({ body, actionSlot }) {
     const artistNameIn = h("input", { class: "input", type: "text", value: album?.artist_name || "", placeholder: "Hoặc ghi tên nghệ sĩ / Nhiều nghệ sĩ" });
     const yearIn = h("input", { class: "input", type: "number", min: "1900", max: "2100", value: album?.release_year || "" });
     const descIn = h("textarea", { class: "textarea" }, album?.description || "");
-    const coverFile = h("input", { class: "input", type: "file", accept: "image/jpeg,image/png,image/webp,image/gif" });
     const coverUrl = h("input", { class: "input", type: "url", value: album?.cover_url || "", placeholder: "https://..." });
 
     openModal(
@@ -149,7 +145,6 @@ export async function viewAlbums({ body, actionSlot }) {
               fd.append("release_year", yearIn.value.trim());
               fd.append("description", descIn.value.trim());
               fd.append("cover_url", coverUrl.value.trim());
-              if (coverFile.files?.[0]) fd.append("cover", coverFile.files[0]);
               if (isEdit) await patch(`admin/albums/${album.id}`, fd);
               else await post("admin/albums", fd);
               closeModal();
@@ -164,8 +159,7 @@ export async function viewAlbums({ body, actionSlot }) {
         h("div", { class: "field" }, h("label", { text: "Nghệ sĩ liên kết" }), artistSel),
         h("div", { class: "field" }, h("label", { text: "Tên hiển thị nghệ sĩ" }), artistNameIn),
         h("div", { class: "field" }, h("label", { text: "Năm phát hành" }), yearIn),
-        h("div", { class: "field" }, h("label", { text: "Tải ảnh bìa" }), coverFile),
-        h("div", { class: "field full" }, h("label", { text: "Hoặc URL ảnh bìa (https://)" }), coverUrl),
+        h("div", { class: "field full" }, h("label", { text: "URL ảnh bìa HTTPS (không tải lên máy chủ)" }), coverUrl),
         h("div", { class: "field full" }, h("label", { text: "Mô tả" }), descIn),
         h("div", { class: "form-actions full" }, h("button", { class: "btn", type: "button", onClick: requestCloseModal, text: "Hủy" }), h("button", { class: "btn btn-primary", type: "submit", text: "Lưu" }))
       ),
