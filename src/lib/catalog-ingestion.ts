@@ -35,7 +35,20 @@ export async function ensureCatalogIngestionSchema(db: D1Database): Promise<void
     ["Nhạc cách mạng","nhac-cach-mang","Ca khúc cách mạng và truyền thống"],
     ["Nhạc thiếu nhi","nhac-thieu-nhi","Âm nhạc dành cho thiếu nhi"],
     ["Rap Việt","rap-viet","Rap và hip-hop Việt Nam"],
-    ["Remix","remix","Các phiên bản remix được phát hành/nhúng hợp lệ"]
+    ["Remix","remix","Các phiên bản remix được phát hành/nhúng hợp lệ"],
+    ["V-Pop","v-pop","Nhạc pop Việt Nam"],
+    ["Nhạc trẻ","nhac-tre","Nhạc trẻ Việt Nam"],
+    ["Ballad","ballad","Nhạc ballad Việt Nam"],
+    ["Acoustic","acoustic","Phiên bản acoustic"],
+    ["Indie Việt","indie-viet","Âm nhạc độc lập Việt Nam"],
+    ["Rock Việt","rock-viet","Rock Việt Nam"],
+    ["R&B Việt","rnb-viet","R&B và Soul Việt Nam"],
+    ["EDM Việt","edm-viet","Nhạc điện tử Việt Nam"],
+    ["Nhạc phim","nhac-phim","Nhạc phim và nhạc chủ đề"],
+    ["Nhạc không lời","nhac-khong-loi","Nhạc hòa tấu và không lời"],
+    ["Lofi","lofi","Các phiên bản lofi được phát hành hợp lệ"],
+    ["Nhạc quê hương","nhac-que-huong","Ca khúc về quê hương và đất nước"],
+    ["Hot trend","hot-trend","Ca khúc đang được quan tâm theo thời điểm"]
   ];
   for (const [name,slug,description] of defaults) {
     await db.prepare("INSERT OR IGNORE INTO genres(name,slug,description) VALUES(?,?,?)").bind(name,slug,description).run();
