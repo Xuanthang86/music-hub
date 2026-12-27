@@ -1,21 +1,29 @@
-# Music Hub (bản lõi)
-## Triển khai
-1. `npm i -D wrangler && npx wrangler login`
-2. `npx wrangler d1 create music-hub`, dán database_id vào wrangler.jsonc.
-3. `npx wrangler r2 bucket create music-hub-audio`
-4. `npx wrangler d1 migrations apply music-hub --remote`
-5. `npx wrangler deploy`
-6. Admin đầu tiên: đăng ký trên web, rồi `npx wrangler d1 execute music-hub --remote --command "UPDATE users SET role='admin' WHERE email='ban@example.com'"`
+# Music Hub
 
-Chạy thử: thay `--remote` bằng `--local`, rồi `npx wrangler dev`.
-## Vận hành
-- Thêm nhạc: Tài khoản > Tải nhạc lên. Bài chỉ công khai sau khi duyệt đủ quyền và xác nhận người làm.
-- Duyệt: mở nguồn và giấy phép, kiểm tra quyền lưu trữ, phân phối, phát trực tuyến; tìm khai báo AI; ghi bằng chứng. Tranh chấp: "Từ chối / gỡ".
-- Sao lưu: `npx wrangler d1 export music-hub --remote --output backup.sql`; giữ bản gốc các file nhạc (tên trong R2 là SHA-256).
-- Khôi phục: chạy `d1 execute --file backup.sql` trên database trống, tải lại file vào R2 đúng tên.
-## Chi phí
-R2 cần thêm phương thức thanh toán và TÍNH PHÍ khi vượt hạn mức. Mã chỉ chặn dung lượng ở 9 GB, không chặn số thao tác. Theo dõi mục Billing.
-## API (/api)
-register, login, logout, me, songs?q&page, audio/:id, favorites[/:id], history[/:id], admin/songs, admin/review/:id
-## Chưa có
-React; trang album; ảnh bìa; mô tả và sao chép playlist; adapter nguồn tự động; phát hiện AI bằng phân tích âm thanh; kéo thả hàng đợi; đồng bộ cài đặt và vị trí nghe; dọn bảng rate_limits; tiếng Anh; sửa metadata, quản lý người dùng, báo cáo bản quyền, dashboard, audit log; sitemap/SEO đầy đủ; unit test.
+## Triển khai không phụ thuộc Cloudflare R2
+
+MUSIC HUB sử dụng Cloudflare Workers cho API/frontend tĩnh và Cloudflare D1 (binding `DB`) cho tài khoản, danh mục, bài hát, playlist, lịch sử nghe và dữ liệu quản trị. Nội dung nghe nhìn sử dụng trình phát nhúng chính thức của nguồn phát; ảnh bìa/nghệ sĩ/album dùng URL HTTPS hoặc thumbnail YouTube.
+
+Không cần tạo R2 bucket, không tải tệp media lên Worker và không cần migration xóa dữ liệu.
+
+## Bảo toàn dữ liệu hiện có
+
+Các bảng D1 và các trường `r2_key`, `cover_key`, `avatar_key` được giữ nguyên. Các bản ghi cũ không bị xóa. Những tệp audio/ảnh từng lưu trong R2 không thể phát/tải nếu R2 không còn được cấu hình; quản trị viên có thể cập nhật bài hát cũ bằng URL YouTube, thay ảnh bằng URL HTTPS. ID bài hát, tài khoản, playlist, lượt nghe, lịch sử và quan hệ dữ liệu không bị thay đổi.
+
+## Cấu hình Cloudflare Dashboard
+
+1. Giữ nguyên D1 hiện tại tên `music-hub-db`; tuyệt đối không xóa hoặc tạo lại database.
+2. Trong Worker `music-hub`, cấu hình D1 binding tên chính xác `DB` trỏ tới database hiện tại.
+3. Không tạo R2 bucket và không khai báo R2 binding.
+4. Giữ tài khoản ở gói Free; không nâng cấp gói hoặc bật dịch vụ trả phí.
+5. Build command: `bun run build`.
+6. Deploy command: `npx wrangler deploy`.
+7. Production branch: `main`.
+
+## Nội dung và quyền sử dụng
+
+Chỉ thêm video được phép nhúng và nội dung mà nền tảng có quyền giới thiệu/phát. Việc nhúng video không tự động cấp quyền khai thác bản quyền. Chủ sở hữu có thể tắt chức năng nhúng đối với video của họ.
+
+## Build
+
+`bun run build` chạy TypeScript kiểm tra kiểu (`tsc --noEmit`).
