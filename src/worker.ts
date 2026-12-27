@@ -50,9 +50,9 @@ function withSecurityHeaders(res: Response): Response {
   });
 }
 
-function isMissingColumnError(e: unknown): boolean {
+function isMissingSchemaError(e: unknown): boolean {
   const msg = e instanceof Error ? e.message : String(e ?? "");
-  return /no such column/i.test(msg);
+  return /no such (?:column|table)/i.test(msg);
 }
 
 async function handleWithRecovery(req: Request, env: Env): Promise<Response> {
@@ -60,7 +60,7 @@ async function handleWithRecovery(req: Request, env: Env): Promise<Response> {
   try {
     return withSecurityHeaders(await api(req, env));
   } catch (e) {
-    if (isMissingColumnError(e) && retryReq) {
+    if (isMissingSchemaError(e) && retryReq) {
       try {
         await ensureMissingColumns(env.DB);
         return withSecurityHeaders(await api(retryReq, env));
