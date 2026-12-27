@@ -112,6 +112,19 @@
   background: transparent;
 }
 
+.input-readonly {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  background: var(--surface-subtle);
+  color: var(--ink);
+  -webkit-text-fill-color: var(--ink);
+  opacity: 1;
+  font-weight: 500;
+  word-break: break-all;
+  user-select: text;
+}
+
 /* Auth Divider & Google Button */
 .auth-divider {
   display: flex;

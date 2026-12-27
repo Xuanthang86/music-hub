@@ -146,11 +146,12 @@
 
 .kpi-value {
   font-family: var(--font-display);
-  font-size: 28px;
+  font-size: clamp(20px, 1.8vw, 26px);
   font-weight: 700;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
-  line-height: 1.15;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 .kpi-note {

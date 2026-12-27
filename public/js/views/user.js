@@ -542,28 +542,28 @@ export async function renderAccount(container, app) {
   }
 
   const me = app.me;
-  const nameIn = h("input", { class: "input", type: "text", required: true, maxlength: "80", value: me.display_name || "" });
+  const accountEmail = me.email || "";
   const profileForm = h(
-    "form",
-    {
-      style: "display:flex;flex-direction:column;gap:12px",
-      onSubmit: async (e) => {
-        e.preventDefault();
-        try {
-          await patch("me", { display_name: nameIn.value.trim() });
-          clearDirty(profileForm);
-          await app.refreshUser();
-          toast("Đã cập nhật hồ sơ", "ok");
-        } catch (err) {
-          toast(err.message, "error");
-        }
-      },
-    },
-    h("div", { class: "field" }, h("label", { text: "Email" }), h("input", { class: "input", type: "text", value: me.email, disabled: true })),
-    h("div", { class: "field" }, reqLabel("Tên hiển thị"), nameIn),
-    h("button", { class: "btn btn-primary btn-sm", style: "width:fit-content", type: "submit", text: "Lưu thông tin" })
+    "div",
+    { style: "display:flex;flex-direction:column;gap:12px" },
+    h(
+      "div",
+      { class: "field" },
+      h("label", { text: "Tài khoản / Email" }),
+      h("div", { class: "input input-readonly", role: "textbox", "aria-readonly": "true", text: accountEmail || "Chưa có email" })
+    ),
+    h(
+      "div",
+      { class: "field" },
+      h("label", { text: "Vai trò" }),
+      h("div", {
+        class: "input input-readonly",
+        role: "textbox",
+        "aria-readonly": "true",
+        text: me.role === "admin" ? "Quản trị viên" : "Thành viên",
+      })
+    )
   );
-  trackDirty(profileForm);
 
   const { wrap: curPwWrap, input: curPw } = passwordField({ required: true, autocomplete: "current-password" });
   const { wrap: newPwWrap, input: newPw } = passwordField({ required: true, minlength: "8", autocomplete: "new-password" });
@@ -632,8 +632,8 @@ export async function renderAccount(container, app) {
         h(
           "div",
           null,
-          h("h1", { class: "page-title", text: me.display_name || me.email }),
-          h("p", { class: "page-subtitle", text: `${me.email} · ${me.role === "admin" ? "Quản trị viên" : "Thành viên"}` })
+          h("h1", { class: "page-title", text: accountEmail || "Tài khoản và mật khẩu" }),
+          h("p", { class: "page-subtitle", text: `Tài khoản và mật khẩu · ${me.role === "admin" ? "Quản trị viên" : "Thành viên"}` })
         ),
         h(
           "div",
@@ -659,30 +659,12 @@ export async function renderAccount(container, app) {
         )
       ),
       h(
-        "section",
-        { class: "summary-strip", style: "margin-bottom:24px;grid-template-columns:repeat(3,minmax(0,1fr))" },
-        h("div", { class: "summary-cell" }, h("span", { class: "summary-value", text: String(me.stats?.playlists ?? 0) }), h("span", { class: "summary-label", text: "Playlist đã tạo" })),
-        h("div", { class: "summary-cell" }, h("span", { class: "summary-value", text: String(me.stats?.favorites ?? 0) }), h("span", { class: "summary-label", text: "Bài hát yêu thích" })),
-        h("div", { class: "summary-cell" }, h("span", { class: "summary-value", text: String(me.stats?.history ?? 0) }), h("span", { class: "summary-label", text: "Bài đã nghe" }))
-      ),
-      h(
         "div",
         { class: "account-grid" },
-        h("div", { class: "surface-card", id: "account-profile-card" }, h("h3", { style: "font-size:16px;margin-bottom:14px", text: "Hồ sơ cá nhân" }), profileForm),
+        h("div", { class: "surface-card", id: "account-profile-card" }, h("h3", { style: "font-size:16px;margin-bottom:14px", text: "Thông tin tài khoản" }), profileForm),
         h("div", { class: "surface-card", id: "account-password-card" }, h("h3", { style: "font-size:16px;margin-bottom:14px", text: "Đổi mật khẩu" }), pwForm)
       ),
       claimSection,
     ].filter(Boolean)
   );
-
-  const sec = new URLSearchParams(location.search).get("section");
-  if (sec === "password") {
-    requestAnimationFrame(() => {
-      document.getElementById("account-password-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
-    });
-  } else if (sec === "profile") {
-    requestAnimationFrame(() => {
-      document.getElementById("account-profile-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
-    });
-  }
 }

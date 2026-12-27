@@ -11,13 +11,25 @@ export async function viewDashboard({ body, actionSlot }) {
 
   const data = await get("admin/dashboard");
   const c = data.counts || {};
-  const legacyAudio = Number(c.legacy_audio_songs || 0);
+  const totalPlays = Number(c.total_plays || 0);
+  const compactPlays =
+    totalPlays >= 1e9
+      ? `${(totalPlays / 1e9).toFixed(2).replace(".", ",")} tỷ`
+      : totalPlays >= 1e6
+        ? `${(totalPlays / 1e6).toFixed(1).replace(".", ",")} triệu`
+        : totalPlays.toLocaleString("vi-VN");
 
   const kpis = h(
     "div",
     { class: "kpi-grid" },
     kpiCard("Bài hát công khai", `${c.published_songs || 0} / ${c.total_songs || 0}`, `${c.pending_songs || 0} bài đang chờ duyệt`),
-    kpiCard("Tổng lượt nghe", String(c.total_plays || 0), `${c.ai_flagged_songs || 0} bài có cảnh báo AI`),
+    kpiCard(
+      "Tổng lượt nghe",
+      totalPlays.toLocaleString("vi-VN"),
+      totalPlays >= 1e6
+        ? `${compactPlays} lượt · ${c.ai_flagged_songs || 0} bài cảnh báo AI`
+        : `${c.ai_flagged_songs || 0} bài có cảnh báo AI`
+    ),
     kpiCard("Danh mục mở rộng", String((c.artists || 0) + (c.albums || 0)), `${c.artists || 0} nghệ sĩ · ${c.albums || 0} album · ${c.genres || 0} thể loại`),
     kpiCard("Người dùng", String(c.users || 0), `${c.admins || 0} quản trị viên`)
   );
@@ -38,14 +50,6 @@ export async function viewDashboard({ body, actionSlot }) {
       kpiCard("7 ngày gần nhất", String(c.visits_7d || 0), `${c.unique_visitors_7d || 0} khách duy nhất`),
       kpiCard("Tổng lượt ghi nhận", String(c.total_visits || 0), "Dữ liệu thực tế từ lượt truy cập")
     )
-  );
-
-  const storageCard = h(
-    "div",
-    { class: "surface-card", style: "margin-bottom:20px" },
-    h("h2", { style: "font-size:16px;margin-bottom:8px", text: "Chế độ lưu trữ không sử dụng R2" }),
-    h("p", { style: "font-size:13px;color:var(--ink-secondary);line-height:1.6", text: "Bài hát mới sử dụng trình phát nhúng chính thức; ảnh bìa, ảnh nghệ sĩ và album sử dụng URL HTTPS. Không tải tệp media lên Cloudflare R2." }),
-    legacyAudio ? h("p", { style: "font-size:13px;color:var(--danger,#b45309);margin-top:8px", text: `${legacyAudio} bản ghi âm thanh cũ vẫn được giữ trong D1 nhưng cần cập nhật sang liên kết YouTube để tiếp tục phát khi không có kho lưu trữ cũ.` }) : null
   );
 
   const maxGenre = Math.max(1, ...(data.genres || []).map((g) => g.count || 0));
@@ -117,7 +121,6 @@ export async function viewDashboard({ body, actionSlot }) {
   body.replaceChildren(
     kpis,
     visitCard,
-    storageCard,
     h("div", { class: "dashboard-split" }, genreCard, recentCard),
     auditCard
   );

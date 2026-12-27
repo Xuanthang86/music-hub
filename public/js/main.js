@@ -126,13 +126,13 @@ const app = {
       accountBtn.onclick = null;
       return;
     }
-    const displayName = app.me.display_name || app.me.email.split("@")[0] || "Tài khoản";
-    const initial = displayName.trim().charAt(0).toUpperCase() || "U";
+    const accountLabel = app.me.email || app.me.display_name || "Tài khoản";
+    const initial = accountLabel.trim().charAt(0).toUpperCase() || "U";
     accountBtn.classList.add("is-avatar");
     accountBtn.textContent = initial;
     accountBtn.href = "#/account";
     accountBtn.setAttribute("aria-label", "Mở menu tài khoản");
-    accountBtn.title = displayName;
+    accountBtn.title = accountLabel;
     accountBtn.onclick = (e) => {
       e.preventDefault();
       openAccountMenu();
@@ -150,8 +150,8 @@ function openAccountMenu() {
     root.hidden = true;
     root.replaceChildren();
   };
-  const displayName = app.me.display_name || app.me.email.split("@")[0] || "Thành viên";
-  const initial = displayName.trim().charAt(0).toUpperCase() || "U";
+  const accountLabel = app.me.email || app.me.display_name || "Thành viên";
+  const initial = accountLabel.trim().charAt(0).toUpperCase() || "U";
 
   const makeLink = (iconName, label, href) =>
     h(
@@ -169,8 +169,8 @@ function openAccountMenu() {
       h(
         "div",
         { class: "account-menu-user-info" },
-        h("div", { class: "account-menu-name", text: displayName }),
-        h("div", { class: "account-menu-email", text: app.me.email || "" })
+        h("div", { class: "account-menu-name", text: accountLabel }),
+        h("div", { class: "account-menu-email", text: app.me.role === "admin" ? "Quản trị viên" : "Thành viên" })
       )
     ),
     h("div", { class: "account-menu-divider" }),
@@ -179,8 +179,7 @@ function openAccountMenu() {
     makeLink("clock", "Đã nghe", "#/history"),
     makeLink("queue", "Hàng đợi phát", "#/queue"),
     h("div", { class: "account-menu-divider" }),
-    makeLink("info", "Thông tin tài khoản", "#/account?section=profile"),
-    makeLink("sliders", "Đổi mật khẩu", "#/account?section=password"),
+    makeLink("sliders", "Tài khoản và mật khẩu", "#/account"),
     app.me.role === "admin" ? makeLink("sliders", "Quản trị hệ thống", "#/admin") : null,
     h("div", { class: "account-menu-divider" }),
     h(
