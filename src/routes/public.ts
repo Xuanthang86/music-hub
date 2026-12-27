@@ -374,7 +374,7 @@ export async function handlePublicRoutes(
     const rows = await db
       .prepare(
         `SELECT g.id,g.name,g.slug,g.description,
-          (SELECT COUNT(*) FROM songs s WHERE s.published=1 AND s.genre=g.name) AS song_count
+          (SELECT COUNT(DISTINCT sg.song_id) FROM song_genres sg JOIN songs s ON s.id=sg.song_id WHERE sg.genre_id=g.id AND s.published=1) AS song_count
          FROM genres g
          UNION ALL
          SELECT NULL AS id, s.genre AS name, lower(s.genre) AS slug, '' AS description, COUNT(*) AS song_count
