@@ -381,6 +381,7 @@ export async function handlePublicRoutes(
       .first<{ r2_key: string; mime: string; size: number; published: number; source_type?: string }>();
     if (!s || (!s.published && me?.role !== "admin")) return fail("Không tìm thấy", 404);
     if (s.source_type === "youtube") return fail("Bài hát này phát bằng trình phát nhúng YouTube", 400);
+    if (!env.R2) return fail("Bản ghi âm thanh cũ vẫn được giữ trong D1 nhưng không có kho lưu trữ để phát. Hãy cập nhật bài hát bằng liên kết YouTube chính thức.", 410);
     if (!s.size || s.size <= 0) return fail("File âm thanh không hợp lệ", 404);
     const range = req.headers.get("Range")?.match(/^bytes=(\d+)-(\d*)$/);
     const start = range ? Number(range[1]) : 0;
@@ -405,6 +406,7 @@ export async function handlePublicRoutes(
 
   const media = path.match(/^media\/(img_[a-f0-9]{32}_(?:jpg|png|webp|gif))$/);
   if (media && (method === "GET" || method === "HEAD")) {
+    if (!env.R2) return fail("Ảnh cũ vẫn được giữ trong D1 nhưng kho lưu trữ không hoạt động. Hãy cập nhật ảnh bằng URL HTTPS.", 410);
     const key = media[1];
     const obj = await env.R2.get(key);
     if (!obj) return fail("Không tìm thấy ảnh", 404);
