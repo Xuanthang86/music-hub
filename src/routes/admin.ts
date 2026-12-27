@@ -256,7 +256,7 @@ export async function handleAdminRoutes(
     const search = fold(`${title} ${artist} ${genreNames.join(" ")} ${description}`);
     const checksum = sourceType === "youtube" ? `yt_${youtubeId}` : `audio_${sourceUrl}`;
     const mime = sourceType === "youtube" ? "video/youtube" : "audio/mpeg";
-    const r2Key = sourceType === "youtube" ? `yt_${youtubeId}` : "";
+    const r2Key = sourceType === "youtube" ? `yt_${youtubeId}` : `audio_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
     const ytMeta = sourceType === "youtube" ? await fetchYouTubeVideoMeta(youtubeId) : { publishedAt: null, viewCount: null };
     const r = await db.prepare(`INSERT INTO songs(title,artist,genre,source_url,license,license_url,attribution,ai_declaration,search,r2_key,checksum,mime,size,artist_id,album_id,source_id,duration,description,cover_key,source_type,youtube_id,play_count,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,CURRENT_TIMESTAMP))`)
       .bind(title,artist,genre,sourceUrl,license,licenseUrl,attribution,aiDeclaration,search,r2Key,checksum,mime,0,artistId,albumId,sourceId,duration,description,coverUrl,sourceType,youtubeId,ytMeta.viewCount ?? 0,ytMeta.publishedAt).run();
@@ -337,7 +337,7 @@ export async function handleAdminRoutes(
     if (sourceType === "audio" && extractYouTubeId(sourceUrl)) return fail("Nguồn Audio phải là URL luồng âm thanh trực tiếp, không phải liên kết YouTube.");
     const normalizedSourceUrl = sourceType === "youtube" ? `https://www.youtube.com/watch?v=${youtubeId}` : sourceUrl;
     const checksum = sourceType === "youtube" ? `yt_${youtubeId}` : `audio_${normalizedSourceUrl}`;
-    const r2Key = sourceType === "youtube" ? `yt_${youtubeId}` : "";
+    const r2Key = sourceType === "youtube" ? `yt_${youtubeId}` : `audio_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
     const mime = sourceType === "youtube" ? "video/youtube" : "audio/mpeg";
 
     await db

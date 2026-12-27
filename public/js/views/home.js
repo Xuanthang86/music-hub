@@ -174,8 +174,6 @@ export function openSongDetailModal(songId, list, index, app) {
   openModal("Chi tiết bài hát", wrap, { wide: true });
   get(`songs/${songId}`)
     .then(({ song, related }) => {
-      const licHref = safeUrl(song.license_url);
-      const srcHref = safeUrl(song.source_url);
       const actionMenu = h(
         "details",
         { class: "song-action-menu" },
@@ -215,19 +213,6 @@ export function openSongDetailModal(songId, list, index, app) {
                 ? h("p", { style: "font-size:14px;color:var(--ink-secondary);line-height:1.6", text: song.description })
                 : null,
               actionMenu
-            )
-          ),
-          h(
-            "div",
-            { class: "surface-card", style: "margin-bottom:16px" },
-            h("div", { style: "font-weight:600;margin-bottom:8px;font-size:14px", text: "Thông tin bản quyền & nguồn gốc" }),
-            h("p", { style: "font-size:13px;color:var(--ink-secondary);margin-bottom:6px", text: `Ghi công: ${song.attribution || "—"}` }),
-            h("p", { style: "font-size:13px;color:var(--ink-secondary);margin-bottom:6px", text: `Khai báo AI: ${song.ai_declaration || "—"}` }),
-            h(
-              "div",
-              { class: "song-meta-links" },
-              licHref ? h("a", { href: licHref, target: "_blank", rel: "noopener noreferrer", text: `Giấy phép: ${song.license || "—"}` }) : null,
-              srcHref ? h("a", { href: srcHref, target: "_blank", rel: "noopener noreferrer", text: song.source_name ? `Nguồn: ${song.source_name}` : "Xem nguồn gốc" }) : null
             )
           ),
           related?.length

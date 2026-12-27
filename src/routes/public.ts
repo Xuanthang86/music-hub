@@ -586,7 +586,10 @@ const VERIFIED_YOUTUBE_META: Record<string, [string, number]> = {
 async function ensureVerifiedYouTubeMetricsV10(db: D1Database): Promise<void> {
   const key = "song_metrics_v10_youtube_real";
   const done = await db.prepare("SELECT value FROM settings WHERE key=?").bind(key).first<{ value: string }>();
-  if (done?.value === "1") return;
+  const zeroRow = await db
+    .prepare("SELECT COUNT(*) AS n FROM songs WHERE published=1 AND source_type='youtube' AND youtube_id<>'' AND play_count=0")
+    .first<number>("n");
+  if (done?.value === "1" && (zeroRow ?? 0) === 0) return;
 
   const rows = (
     await db
@@ -609,337 +612,31 @@ async function ensureVerifiedYouTubeMetricsV10(db: D1Database): Promise<void> {
     .run();
 }
 
-const VERIFIED_BG_AUDIO_TRACKS: Array<{
-  title: string;
-  artist: string;
-  genre: string;
-  extraGenres: string[];
-  sourceUrl: string;
-  license: string;
-  licenseUrl: string;
-  attribution: string;
-  duration: number;
-  size: number;
-  createdAt: string;
-  plays: number;
-  cover: string;
-  description: string;
-}> = [
-  {
-    title: "12 Mornings (Acoustic Chill)",
-    artist: "Jason Shaw",
-    genre: "Acoustic",
-    extraGenres: ["Phát nền", "Nhạc không lời"],
-    sourceUrl: "https://archive.org/download/Audionautix_Acoustic-9870/Jason_Shaw_-_12_MORNINGS.mp3",
-    license: "CC BY 3.0 US",
-    licenseUrl: "https://creativecommons.org/licenses/by/3.0/us/",
-    attribution: "Jason Shaw (Audionautix) qua Internet Archive — CC BY 3.0 US",
-    duration: 154,
-    size: 2458480,
-    createdAt: "2011-09-27 20:38:13",
-    plays: 48200,
-    cover: "/assets/artwork-acoustic.jpg",
-    description: "Guitar acoustic nhẹ nhàng, định dạng MP3 trực tiếp hỗ trợ phát nền khi khóa màn hình.",
-  },
-  {
-    title: "River Meditation (Thư giãn)",
-    artist: "Jason Shaw",
-    genre: "Acoustic",
-    extraGenres: ["Phát nền", "Nhạc không lời"],
-    sourceUrl: "https://archive.org/download/Audionautix_Acoustic-9870/Jason_Shaw_-_RIVER_MEDITATION.mp3",
-    license: "CC BY 3.0 US",
-    licenseUrl: "https://creativecommons.org/licenses/by/3.0/us/",
-    attribution: "Jason Shaw (Audionautix) qua Internet Archive — CC BY 3.0 US",
-    duration: 178,
-    size: 3565236,
-    createdAt: "2011-09-27 20:38:13",
-    plays: 61500,
-    cover: "/assets/artwork-acoustic.jpg",
-    description: "Giai điệu thư giãn êm dịu, phát liên tục ngay cả khi thoát trình duyệt.",
-  },
-  {
-    title: "Mountain Sun (Acoustic)",
-    artist: "Jason Shaw",
-    genre: "Acoustic",
-    extraGenres: ["Phát nền", "Nhạc không lời"],
-    sourceUrl: "https://archive.org/download/Audionautix_Acoustic-9870/Jason_Shaw_-_MOUNTAIN_SUN.mp3",
-    license: "CC BY 3.0 US",
-    licenseUrl: "https://creativecommons.org/licenses/by/3.0/us/",
-    attribution: "Jason Shaw (Audionautix) qua Internet Archive — CC BY 3.0 US",
-    duration: 153,
-    size: 3067342,
-    createdAt: "2011-09-27 20:38:13",
-    plays: 39400,
-    cover: "/assets/artwork-acoustic.jpg",
-    description: "Nhạc không lời tươi sáng buổi sáng, stream MP3 trực tiếp.",
-  },
-  {
-    title: "Lazy Day (Nhạc nhẹ buổi chiều)",
-    artist: "Jason Shaw",
-    genre: "Acoustic",
-    extraGenres: ["Phát nền", "Nhạc không lời"],
-    sourceUrl: "https://archive.org/download/Audionautix_Acoustic-9870/Jason_Shaw_-_LAZY_DAY.mp3",
-    license: "CC BY 3.0 US",
-    licenseUrl: "https://creativecommons.org/licenses/by/3.0/us/",
-    attribution: "Jason Shaw (Audionautix) qua Internet Archive — CC BY 3.0 US",
-    duration: 134,
-    size: 2681775,
-    createdAt: "2011-09-27 20:38:13",
-    plays: 35800,
-    cover: "/assets/artwork-acoustic.jpg",
-    description: "Giai điệu mộc nhẹ nhàng phù hợp nghe nền khi làm việc hoặc lái xe.",
-  },
-  {
-    title: "One Fine Day (Acoustic)",
-    artist: "Jason Shaw",
-    genre: "Acoustic",
-    extraGenres: ["Phát nền", "Nhạc không lời"],
-    sourceUrl: "https://archive.org/download/Audionautix_Acoustic-9870/Jason_Shaw_-_ONE_FINE_DAY.mp3",
-    license: "CC BY 3.0 US",
-    licenseUrl: "https://creativecommons.org/licenses/by/3.0/us/",
-    attribution: "Jason Shaw (Audionautix) qua Internet Archive — CC BY 3.0 US",
-    duration: 104,
-    size: 2070510,
-    createdAt: "2011-09-27 20:38:13",
-    plays: 29100,
-    cover: "/assets/artwork-acoustic.jpg",
-    description: "Bản hòa tấu ngắn ấm áp, hỗ trợ điều khiển trên màn hình khóa.",
-  },
-  {
-    title: "Acoustic Blues (Guitar)",
-    artist: "Jason Shaw",
-    genre: "Acoustic",
-    extraGenres: ["Phát nền", "Nhạc không lời"],
-    sourceUrl: "https://archive.org/download/Audionautix_Acoustic-9870/Jason_Shaw_-_ACOUSTIC_BLUES.mp3",
-    license: "CC BY 3.0 US",
-    licenseUrl: "https://creativecommons.org/licenses/by/3.0/us/",
-    attribution: "Jason Shaw (Audionautix) qua Internet Archive — CC BY 3.0 US",
-    duration: 153,
-    size: 2442697,
-    createdAt: "2011-09-27 20:38:13",
-    plays: 44300,
-    cover: "/assets/artwork-acoustic.jpg",
-    description: "Guitar blues mộc mạc, luồng MP3 trực tiếp ổn định trên di động.",
-  },
-  {
-    title: "Funky Junky (Acoustic Groove)",
-    artist: "Jason Shaw",
-    genre: "Acoustic",
-    extraGenres: ["Phát nền", "Nhạc không lời"],
-    sourceUrl: "https://archive.org/download/Audionautix_Acoustic-9870/Jason_Shaw_-_FUNKY_JUNKY.mp3",
-    license: "CC BY 3.0 US",
-    licenseUrl: "https://creativecommons.org/licenses/by/3.0/us/",
-    attribution: "Jason Shaw (Audionautix) qua Internet Archive — CC BY 3.0 US",
-    duration: 139,
-    size: 5542183,
-    createdAt: "2011-09-27 20:38:13",
-    plays: 31700,
-    cover: "/assets/artwork-studio.jpg",
-    description: "Nhịp điệu vui tươi năng động, hỗ trợ phát nền khi tắt màn hình.",
-  },
-  {
-    title: "Jenny's Theme (Guitar mộc)",
-    artist: "Jason Shaw",
-    genre: "Acoustic",
-    extraGenres: ["Phát nền", "Nhạc không lời"],
-    sourceUrl: "https://archive.org/download/Audionautix_Acoustic-9870/Jason_Shaw_-_JENNYS_THEME.mp3",
-    license: "CC BY 3.0 US",
-    licenseUrl: "https://creativecommons.org/licenses/by/3.0/us/",
-    attribution: "Jason Shaw (Audionautix) qua Internet Archive — CC BY 3.0 US",
-    duration: 46,
-    size: 915636,
-    createdAt: "2011-09-27 20:38:13",
-    plays: 22400,
-    cover: "/assets/artwork-acoustic.jpg",
-    description: "Đoạn guitar acoustic tươi tắn, phát nền tức thì.",
-  },
-  {
-    title: "Tame The Beast (Lofi Chill)",
-    artist: "Lofi Lion",
-    genre: "Lofi",
-    extraGenres: ["Phát nền", "Nhạc không lời"],
-    sourceUrl: "https://archive.org/download/lofi-lion-tame-the-beast/LofiLion-TameTheBeast.mp3",
-    license: "CC BY 4.0",
-    licenseUrl: "https://creativecommons.org/licenses/by/4.0/",
-    attribution: "Lofi Lion qua Internet Archive — CC BY 4.0",
-    duration: 174,
-    size: 6963270,
-    createdAt: "2024-08-22 14:53:39",
-    plays: 18600,
-    cover: "/assets/artwork-studio.jpg",
-    description: "Nhạc Lofi chill hiện đại, MP3 trực tiếp hỗ trợ phát nền ngoài trình duyệt.",
-  },
-  {
-    title: "Openings (Solo Piano)",
-    artist: "Torley",
-    genre: "Piano",
-    extraGenres: ["Phát nền", "Nhạc không lời"],
-    sourceUrl: "https://archive.org/download/solo-piano-7/Torley-001-Openings.mp3",
-    license: "CC BY-SA 3.0 US",
-    licenseUrl: "https://creativecommons.org/licenses/by-sa/3.0/us/",
-    attribution: "Torley qua Internet Archive — CC BY-SA 3.0 US",
-    duration: 100,
-    size: 2405968,
-    createdAt: "2008-03-22 05:43:24",
-    plays: 52100,
-    cover: "/assets/artwork-studio.jpg",
-    description: "Độc tấu piano sâu lắng, hỗ trợ phát nền khi khóa màn hình.",
-  },
-  {
-    title: "Remember Melody (Solo Piano)",
-    artist: "Torley",
-    genre: "Piano",
-    extraGenres: ["Phát nền", "Nhạc không lời"],
-    sourceUrl: "https://archive.org/download/solo-piano-7/Torley-002-Remember-melody.mp3",
-    license: "CC BY-SA 3.0 US",
-    licenseUrl: "https://creativecommons.org/licenses/by-sa/3.0/us/",
-    attribution: "Torley qua Internet Archive — CC BY-SA 3.0 US",
-    duration: 136,
-    size: 3278674,
-    createdAt: "2008-03-22 05:43:24",
-    plays: 47900,
-    cover: "/assets/artwork-studio.jpg",
-    description: "Piano nhẹ nhàng êm ái cho buổi tối hoặc lúc đọc sách.",
-  },
-  {
-    title: "Deep Chording (Solo Piano)",
-    artist: "Torley",
-    genre: "Piano",
-    extraGenres: ["Phát nền", "Nhạc không lời"],
-    sourceUrl: "https://archive.org/download/solo-piano-7/Torley-003-Deep-chording.mp3",
-    license: "CC BY-SA 3.0 US",
-    licenseUrl: "https://creativecommons.org/licenses/by-sa/3.0/us/",
-    attribution: "Torley qua Internet Archive — CC BY-SA 3.0 US",
-    duration: 143,
-    size: 3449826,
-    createdAt: "2008-03-22 05:43:24",
-    plays: 41200,
-    cover: "/assets/artwork-studio.jpg",
-    description: "Hợp âm piano trầm ấm, phát liên tục khi chuyển ứng dụng hoặc khóa màn hình.",
-  },
-];
-
-async function ensureBackgroundAudioCatalogV11(db: D1Database): Promise<void> {
-  const key = "bg_audio_catalog_v11";
+async function ensureRemoveForeignBgAudioV12(db: D1Database): Promise<void> {
+  const key = "bg_audio_cleanup_foreign_v12";
   const done = await db
     .prepare("SELECT value FROM settings WHERE key=?")
     .bind(key)
     .first<string>("value");
   if (done === "1") return;
 
-  const toSlug = (s: string) =>
-    fold(s)
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "track";
-
   await db
-    .prepare(
-      "INSERT OR IGNORE INTO sources(name,website_url,default_license,default_license_url,verification_notes,trusted) VALUES(?,?,?,?,?,?)"
-    )
-    .bind(
-      "Internet Archive (Creative Commons)",
-      "https://archive.org",
-      "CC BY",
-      "https://creativecommons.org/licenses/",
-      "Nguồn MP3 trực tiếp giấy phép Creative Commons, hỗ trợ phát nền khi khóa màn hình.",
-      1
-    )
+    .prepare("DELETE FROM songs WHERE r2_key LIKE 'audio_ia_%'")
     .run();
-  const sourceRow = await db
-    .prepare("SELECT id FROM sources WHERE name=?")
+  await db
+    .prepare("DELETE FROM sources WHERE name=?")
     .bind("Internet Archive (Creative Commons)")
-    .first<number>("id");
-
-  for (const t of VERIFIED_BG_AUDIO_TRACKS) {
-    const exists = await db
-      .prepare("SELECT id FROM songs WHERE source_url=? AND source_type='audio'")
-      .bind(t.sourceUrl)
-      .first<number>("id");
-    if (exists) continue;
-
-    await db
-      .prepare("INSERT OR IGNORE INTO artists(name,slug) VALUES(?,?)")
-      .bind(t.artist, toSlug(t.artist))
-      .run();
-    const artistId = await db
-      .prepare("SELECT id FROM artists WHERE name=?")
-      .bind(t.artist)
-      .first<number>("id");
-
-    const allGenres = [t.genre, ...t.extraGenres];
-    for (const gName of allGenres) {
-      await db
-        .prepare("INSERT OR IGNORE INTO genres(name,slug) VALUES(?,?)")
-        .bind(gName, toSlug(gName))
-        .run();
-    }
-
-    const search = fold(`${t.title} ${t.artist} ${allGenres.join(" ")} audio mp3 phat nen`);
-    const checksum = `audio_${t.sourceUrl}`;
-    const r2Key = `audio_ia_${toSlug(t.title)}`;
-    const res = await db
-      .prepare(
-        `INSERT OR IGNORE INTO songs(
-          title,artist,search,genre,source_url,license,license_url,attribution,ai_declaration,
-          r2_key,checksum,mime,size,rights_status,ai_status,published,artist_id,source_id,duration,
-          description,cover_key,play_count,source_type,youtube_id,created_at
-        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
-      )
-      .bind(
-        t.title,
-        t.artist,
-        search,
-        t.genre,
-        t.sourceUrl,
-        t.license,
-        t.licenseUrl,
-        t.attribution,
-        "Bản thu Creative Commons do nghệ sĩ độc lập phát hành",
-        r2Key,
-        checksum,
-        "audio/mpeg",
-        t.size,
-        "verified",
-        "human_verified",
-        1,
-        artistId ?? null,
-        sourceRow ?? null,
-        t.duration,
-        t.description,
-        t.cover,
-        t.plays,
-        "audio",
-        "",
-        t.createdAt
-      )
-      .run();
-
-    const songId =
-      Number(res.meta?.last_row_id) ||
-      (await db
-        .prepare("SELECT id FROM songs WHERE source_url=? AND source_type='audio'")
-        .bind(t.sourceUrl)
-        .first<number>("id"));
-
-    if (songId) {
-      for (const gName of allGenres) {
-        const gId = await db
-          .prepare("SELECT id FROM genres WHERE name=?")
-          .bind(gName)
-          .first<number>("id");
-        if (gId) {
-          await db
-            .prepare("INSERT OR IGNORE INTO song_genres(song_id,genre_id) VALUES(?,?)")
-            .bind(songId, gId)
-            .run();
-        }
-      }
-    }
-  }
+    .run();
+  await db
+    .prepare("DELETE FROM artists WHERE name IN ('Jason Shaw','Lofi Lion','Torley')")
+    .run();
+  await db
+    .prepare("DELETE FROM genres WHERE name='Phát nền' AND NOT EXISTS (SELECT 1 FROM song_genres WHERE genre_id=genres.id)")
+    .run();
 
   await db
     .prepare("INSERT OR REPLACE INTO settings(key,value,description) VALUES(?,?,?)")
-    .bind(key, "1", "Đã bổ sung 12 bài Audio MP3 trực tiếp (Creative Commons) hỗ trợ phát nền khi khóa màn hình.")
+    .bind(key, "1", "Đã gỡ 12 bài nhạc nước ngoài khỏi mục Phát nền, giữ nguyên toàn bộ kho nhạc Việt.")
     .run();
 }
 
@@ -1024,8 +721,7 @@ export async function handlePublicRoutes(
     await ensureOfficialYouTubeCatalogV6(db);
     await ensureOfficialYouTubeCatalogV7(db);
     await ensureVerifiedYouTubeMetricsV10(db);
-    await ensureBackgroundAudioCatalogV11(db);
-    await ensureBackgroundAudioCatalogV11(db);
+    await ensureRemoveForeignBgAudioV12(db);
     const [stats, allSongsRes, artists, albums, genres, playlists] = await Promise.all([
       db
         .prepare(
@@ -1120,8 +816,15 @@ export async function handlePublicRoutes(
   }
 
   if (path === "songs" && method === "GET") {
+    await ensureCatalogIngestionSchema(db);
+    await ensureOfficialYouTubeCatalog(db);
+    await ensureOfficialYouTubeCatalogV3(db);
+    await ensureOfficialYouTubeCatalogV4(db);
+    await ensureOfficialYouTubeCatalogV5(db);
+    await ensureOfficialYouTubeCatalogV6(db);
     await ensureOfficialYouTubeCatalogV7(db);
     await ensureVerifiedYouTubeMetricsV10(db);
+    await ensureRemoveForeignBgAudioV12(db);
     const g = (k: string) => (url.searchParams.get(k) ?? "").trim();
     const q = fold(g("q")).slice(0, 80);
     const artist = g("artist").slice(0, 120);

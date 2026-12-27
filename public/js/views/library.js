@@ -26,7 +26,6 @@ export async function renderExplore(container, app, queryParams, opts = {}) {
     sort: defaultSort,
     page: Math.max(0, Number(queryParams.get("page")) || 0),
     showFilters: Boolean(queryParams.get("genre") || queryParams.get("artist") || queryParams.get("source") === "youtube"),
-    bgScope: isBgMode ? "audio" : "all",
   };
 
   function shuffleArray(arr) {
@@ -59,12 +58,12 @@ export async function renderExplore(container, app, queryParams, opts = {}) {
       "div",
       null,
       h("h1", { class: "page-title", text: isBgMode ? "Phát nền" : "Khám phá âm nhạc" }),
-      h("p", {
-        class: "page-subtitle",
-        text: isBgMode
-          ? "Ưu tiên các bài Audio MP3 trực tiếp (Creative Commons) — phát liên tục ngay cả khi khóa màn hình hoặc thoát trình duyệt."
-          : "Tìm kiếm, lọc theo nghệ sĩ hoặc thể loại trong toàn bộ kho nhạc đã kiểm duyệt.",
-      })
+      isBgMode
+        ? null
+        : h("p", {
+            class: "page-subtitle",
+            text: "Tìm kiếm, lọc theo nghệ sĩ hoặc thể loại trong toàn bộ kho nhạc đã kiểm duyệt.",
+          })
     )
   );
 
@@ -185,7 +184,7 @@ export async function renderExplore(container, app, queryParams, opts = {}) {
       q: state.q,
       genre: state.genre,
       artist: state.artist,
-      source: isBgMode ? (state.bgScope === "audio" ? "audio" : "") : state.source,
+      source: isBgMode ? "" : state.source,
       sort: state.sort === "random" ? "newest" : state.sort,
       page: String(state.page),
       limit: String(pageLimit),
@@ -213,44 +212,41 @@ export async function renderExplore(container, app, queryParams, opts = {}) {
         );
         return;
       }
-      const bgToggle = isBgMode
+      const bgGenres = [
+        ["", "Tất cả"],
+        ["Nhạc trẻ", "Nhạc trẻ"],
+        ["Ballad", "Ballad"],
+        ["Thành Đô", "Thành Đô"],
+        ["Hot trend", "Hot trend"],
+        ["Nhạc Tết", "Nhạc Tết"],
+        ["Nhạc tổng hợp", "List dài tổng hợp"],
+      ];
+      const bgChips = isBgMode
         ? h(
             "div",
-            { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:center" },
-            h("button", {
-              class: `btn btn-sm ${state.bgScope === "audio" ? "btn-primary" : ""}`,
-              type: "button",
-              onClick: () => {
-                if (state.bgScope === "audio") return;
-                state.bgScope = "audio";
-                state.page = 0;
-                load();
-              },
-              text: "Audio phát ngoài app",
-            }),
-            h("button", {
-              class: `btn btn-sm ${state.bgScope === "all" ? "btn-primary" : ""}`,
-              type: "button",
-              onClick: () => {
-                if (state.bgScope === "all") return;
-                state.bgScope = "all";
-                state.page = 0;
-                load();
-              },
-              text: "Tất cả (gồm YouTube)",
-            })
+            { class: "bg-play-chips", role: "tablist", "aria-label": "Chọn thể loại nhạc Việt" },
+            ...bgGenres.map(([val, label]) =>
+              h("button", {
+                class: `bg-play-chip ${state.genre === val ? "is-active" : ""}`,
+                type: "button",
+                text: label,
+                onClick: () => {
+                  if (state.genre === val) return;
+                  state.genre = val;
+                  genreSelect.value = val;
+                  state.page = 0;
+                  load();
+                },
+              })
+            )
           )
         : null;
       const playAllBar = h(
         "div",
         {
-          style: isBgMode
-            ? "display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap"
-            : "display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap",
+          style: "display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap",
         },
-        isBgMode
-          ? bgToggle
-          : h("span", { style: "font-size:13px;color:var(--ink-muted)", class: "tnum", text: `Hiển thị ${items.length} / ${data.total} bài hát` }),
+        h("span", { style: "font-size:13px;color:var(--ink-muted)", class: "tnum", text: `${items.length} / ${data.total} bài hát` }),
         h("button", {
           class: "btn btn-sm btn-primary",
           type: "button",
@@ -265,26 +261,9 @@ export async function renderExplore(container, app, queryParams, opts = {}) {
           renderTrackRow(s, items, i, app, isBgMode ? { hideArt: true, background: true, openWatch: false } : {})
         )
       );
-      const hasDirectAudio = items.some((s) => s.source_type === "audio");
-      const bgNotice =
-        isBgMode && !hasDirectAudio
-          ? h(
-              "div",
-              {
-                class: "surface-card",
-                style: "padding:10px 14px;margin-bottom:12px;font-size:13px;line-height:1.5;color:var(--ink-secondary);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap",
-              },
-              h("span", {
-                text: "Chưa có tệp Audio phù hợp bộ lọc này — bài YouTube sẽ tạm dừng khi thoát trình duyệt hoặc khóa màn hình.",
-              }),
-              app.me?.role === "admin"
-                ? h("a", { class: "btn btn-sm btn-primary", href: "#/admin/songs", text: "Thêm nguồn Audio" })
-                : null
-            )
-          : null;
       resultsWrap.replaceChildren(
         ...[
-          bgNotice,
+          bgChips,
           playAllBar,
           listEl,
           paginationBar(data.total, data.page, data.limit, (nextPage) => {
