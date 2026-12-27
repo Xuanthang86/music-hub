@@ -183,7 +183,7 @@ export async function runCatalogIngestion(db: D1Database, apiKey = ""): Promise<
       }
 
       let entries: Array<{id:string;title:string;artist:string;published:string;thumbnail:string;embedStatus:string}> = [];
-      let nextPageToken = feed.next_page_token || "";
+      let backfillPageToken = feed.next_page_token || "";
       let uploadsPlaylistId = feed.uploads_playlist_id || "";
       if (apiKey) {
         if (!uploadsPlaylistId) {
@@ -197,7 +197,12 @@ export async function runCatalogIngestion(db: D1Database, apiKey = ""): Promise<
         // Backfill up to 150 public uploads per feed and run.
         for (let page = 0; page < 3; page++) {
           const query = new URLSearchParams({ part:"snippet,contentDetails", playlistId:uploadsPlaylistId, maxResults:"50", key:apiKey });
-          if (nextPageToken) query.set("pageToken",nextPageToken);
+          if (page === 0) {
+            // Always check the newest uploads every run, independent of the historical backfill cursor.
+          } else {
+            if (!backfillPageToken) break;
+            query.set("pageToken",backfillPageToken);
+          }
           const response = await fetch("https://www.googleapis.com/youtube/v3/playlistItems?" + query.toString(), { signal: AbortSignal.timeout(8000) });
           if (!response.ok) throw new Error("YouTube Data API playlistItems.list HTTP " + response.status);
           const data = await response.json() as { items?: Array<{snippet?:{title?:string;channelTitle?:string;publishedAt?:string;thumbnails?:{high?:{url?:string};medium?:{url?:string}}};contentDetails?:{videoId?:string}}>; nextPageToken?:string };
@@ -215,8 +220,9 @@ export async function runCatalogIngestion(db: D1Database, apiKey = ""): Promise<
             const embeddable = new Set((verifyData.items || []).filter((item) => item.status?.embeddable === true && item.status?.privacyStatus === "public").map((item) => item.id));
             entries.push(...pageEntries.filter((item) => embeddable.has(item.id)));
           }
-          nextPageToken = data.nextPageToken || "";
-          if (!nextPageToken) break;
+          if (page === 0 && !backfillPageToken) backfillPageToken = data.nextPageToken || "";
+          else if (page > 0) backfillPageToken = data.nextPageToken || "";
+          if (page > 0 && !backfillPageToken) break;
         }
       } else {
         const response = await fetch(feed.feed_url, { headers:{Accept:"application/atom+xml, application/xml, text/xml"}, signal:AbortSignal.timeout(8000) });
@@ -233,7 +239,7 @@ export async function runCatalogIngestion(db: D1Database, apiKey = ""): Promise<
 
       await db.prepare(
         "UPDATE source_feeds SET next_page_token=?,last_checked_at=CURRENT_TIMESTAMP,last_error='',updated_at=CURRENT_TIMESTAMP WHERE id=?"
-      ).bind(nextPageToken,feed.id).run();
+      ).bind(backfillPageToken,feed.id).run();
     } catch (error) {
       errors += 1;
       const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
