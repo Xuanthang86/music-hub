@@ -61,7 +61,6 @@ export async function viewSongs({ body, actionSlot, app }) {
     );
     const sourceUrlIn = h("input", { class: "input", type: "url", required: true, placeholder: "https://...", value: song?.source_url || "" });
     const sourceUrlLabel = h("label", { text: "URL nguồn phát (HTTPS)" });
-    const sourceUrlRow = h("div", { class: "field full" }, reqLabel("URL nguồn phát (HTTPS)"), sourceUrlIn);
     const licIn = h("input", { class: "input", type: "text", required: true, placeholder: "CC BY 4.0 / YouTube Embed (Chính thức)", value: song?.license || "" });
     const licUrlIn = h("input", { class: "input", type: "url", required: true, placeholder: "https://creativecommons.org/...", value: song?.license_url || "" });
     const attrIn = h("input", { class: "input", type: "text", required: true, placeholder: "Tác giả / Kênh chính thức", value: song?.attribution || "" });
@@ -84,9 +83,6 @@ export async function viewSongs({ body, actionSlot, app }) {
         if (!licUrlIn.value) licUrlIn.value = "https://www.youtube.com/t/terms";
         if (!aiIn.value) aiIn.value = "Phát nhúng MV chính thức từ kênh nghệ sĩ/đơn vị phát hành trên YouTube.";
       }
-      submitBtn.textContent = isEdit
-        ? "Lưu / cập nhật nguồn phát"
-        : (isYt ? "Thêm video chờ duyệt" : "Thêm Audio chờ duyệt");
     };
     modeSel.addEventListener("change", syncMode);
     ytIn.addEventListener("input", () => {
@@ -104,7 +100,7 @@ export async function viewSongs({ body, actionSlot, app }) {
       }
     });
 
-    const submitBtn = h("button", { class: "btn btn-primary", type: "submit", text: isEdit ? "Lưu / cập nhật nguồn phát" : "Thêm video để chờ duyệt" });
+    const submitBtn = h("button", { class: "btn btn-primary", type: "submit", text: isEdit ? "Lưu / cập nhật nguồn phát" : (modeSel.value === "audio" ? "Thêm Audio chờ duyệt" : "Thêm video chờ duyệt") });
 
     const form = h(
       "form",
