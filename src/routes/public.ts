@@ -21,6 +21,11 @@ const OFFICIAL_YOUTUBE_STARTER_CATALOG = [
 ];
 
 async function ensureOfficialYouTubeStarterCatalog(db: D1Database): Promise<void> {
+  const seedKey = "official_youtube_starter_catalog_v1";
+  const alreadySeeded = await db.prepare("SELECT value FROM settings WHERE key=?")
+    .bind(seedKey).first<{ value: string }>();
+  if (alreadySeeded?.value === "1") return;
+
   await db.prepare(
     "INSERT OR IGNORE INTO sources(name,website_url,default_license,default_license_url,verification_notes,trusted) VALUES(?,?,?,?,?,1)"
   ).bind(
@@ -77,6 +82,10 @@ async function ensureOfficialYouTubeStarterCatalog(db: D1Database): Promise<void
       track.youtubeId
     ).run();
   }
+
+  await db.prepare("INSERT OR REPLACE INTO settings(key,value,description) VALUES(?,?,?)")
+    .bind(seedKey, "1", "Danh mục video YouTube chính thức đã được khởi tạo tự động.")
+    .run();
 }
 
 export async function handlePublicRoutes(
