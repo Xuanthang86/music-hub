@@ -33,7 +33,7 @@ export async function ensureCatalogIngestionSchema(db: D1Database): Promise<void
   await db.prepare("CREATE INDEX IF NOT EXISTS catalog_candidates_status_idx ON catalog_candidates(status,discovered_at DESC)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS catalog_candidates_source_idx ON catalog_candidates(source_id,discovered_at DESC)").run();
 
-  const bootstrap = await db.prepare("SELECT value FROM settings WHERE key='catalog_ingestion_bootstrap_v3'").first<{value:string}>();
+  const bootstrap = await db.prepare("SELECT value FROM settings WHERE key='catalog_ingestion_bootstrap_v4'").first<{value:string}>();
   if (bootstrap?.value === "1") return;
 
   const defaults = [
@@ -111,8 +111,7 @@ export async function ensureCatalogIngestionSchema(db: D1Database): Promise<void
   if (trucNhanSource) {
     const tetCandidates = [
       ["wUPA2utaTnY","Tết Tấn Tới","Trúc Nhân","2026-01-25"],
-      ["hjYOanJelUs","Vạn Sự Như Ý","Trúc Nhân","2026-01-08"],
-      ["YtH1P4X-8_o","Tết Nhớ Tới Già","Trúc Nhân, HIEUTHUHAI, Bùi Công Nam","2022-12-28"]
+      ["hjYOanJelUs","Vạn Sự Như Ý","Trúc Nhân","2026-01-08"]
     ];
     for (const [videoId,title,artist,publishedAt] of tetCandidates) {
       await db.prepare("INSERT OR IGNORE INTO catalog_candidates (external_id,source_id,title,artist,channel_name,genre,source_url,external_published_at) VALUES(?,?,?,?,?,?,?,?)")
@@ -121,7 +120,7 @@ export async function ensureCatalogIngestionSchema(db: D1Database): Promise<void
     }
   }
   await db.prepare("INSERT OR REPLACE INTO settings(key,value,description) VALUES(?,?,?)")
-    .bind("catalog_ingestion_bootstrap_v3","1","Danh mục nguồn, feed và thể loại khởi tạo cho hệ thống đồng bộ liên tục.").run();
+    .bind("catalog_ingestion_bootstrap_v4","1","Danh mục nguồn, feed và thể loại khởi tạo cho hệ thống đồng bộ liên tục.").run();
 }
 
 function decodeXml(value: string): string {
