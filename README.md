@@ -27,3 +27,20 @@ Chỉ thêm video được phép nhúng và nội dung mà nền tảng có quy�
 ## Build
 
 `bun run build` chạy TypeScript kiểm tra kiểu (`tsc --noEmit`).
+
+## Phát nền, màn hình khóa và Picture-in-Picture
+
+- Với bài hát dùng URL audio HTTPS trực tiếp, trình phát HTML5 Audio cập nhật Media Session metadata, trạng thái phát, vị trí và các lệnh play/pause/stop/previous/next/seek để trình duyệt/OS tương thích có thể hiển thị điều khiển trên màn hình khóa và tai nghe.
+- Khi trang chuyển nền, Music Hub chỉ lưu vị trí phát, không tự dừng audio. Khi hệ điều hành/trình duyệt phát tín hiệu pause do cuộc gọi hoặc ứng dụng khác chiếm âm thanh, Music Hub không tự gọi play để phát lại; người nghe phải chủ động bấm Phát.
+- Video YouTube tiếp tục phát bằng YouTube IFrame Player chính thức. IFrame được cấp quyền Picture-in-Picture để trình duyệt/OS có thể cung cấp điều khiển PiP nếu thiết bị, trình duyệt, video và chính sách nhúng hỗ trợ. Music Hub không thể ép YouTube luôn cho phép PiP hoặc phát nền.
+- PiP video HTML5/luồng video trực tiếp và native background service/audio focus chưa được triển khai trong bản web này. Muốn đảm bảo hành vi native đồng nhất cần tích hợp Android MediaSession/AudioFocus và iOS AVAudioSession/AVPlayer trong ứng dụng native; iOS cần macOS + Xcode để build, ký và kiểm thử.
+- Không trích xuất audio/video từ YouTube hoặc TikTok. URL audio/video trực tiếp chỉ được nhập khi có quyền khai thác và nguồn cho phép streaming.
+- Không cần R2, dịch vụ CDN/media trả phí hay thay đổi dữ liệu D1 cho các cập nhật phát nền/PiP ở trên.
+
+## Kiểm tra trên thiết bị
+
+1. Mở Music Hub bằng HTTPS trên Chrome Android hoặc Safari iOS.
+2. Phát một bài có URL audio HTTPS trực tiếp, khóa màn hình và kiểm tra điều khiển media của hệ điều hành.
+3. Khi đang phát, phát âm thanh từ ứng dụng khác hoặc mô phỏng cuộc gọi; xác nhận Music Hub dừng/được hệ điều hành tạm dừng và không tự phát lại sau gián đoạn.
+4. Với video YouTube, mở menu trình phát và kiểm tra PiP nếu thiết bị và YouTube cho phép. Nếu không có mục PiP, đó là giới hạn của nguồn nhúng/trình duyệt, không phải chế độ PiP do Music Hub kiểm soát.
+
