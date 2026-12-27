@@ -33,7 +33,12 @@ const OFFICIAL_YOUTUBE_CATALOG = [
 ];
 async function ensureMusicCatalogSchema(db: D1Database): Promise<void> {
   await db.prepare("CREATE TABLE IF NOT EXISTS song_genres(song_id INTEGER NOT NULL REFERENCES songs(id) ON DELETE CASCADE,genre_id INTEGER NOT NULL REFERENCES genres(id) ON DELETE CASCADE,PRIMARY KEY(song_id,genre_id))").run();
-  await db.prepare("INSERT OR IGNORE INTO song_genres(song_id,genre_id) SELECT s.id,g.id FROM songs s JOIN genres g ON g.name=s.genre WHERE COALESCE(s.genre,'')<>''").run();
+  const key = "song_genres_primary_backfill_v1";
+  const done = await db.prepare("SELECT value FROM settings WHERE key=?").bind(key).first<{value:string}>();
+  if (done?.value !== "1") {
+    await db.prepare("INSERT OR IGNORE INTO song_genres(song_id,genre_id) SELECT s.id,g.id FROM songs s JOIN genres g ON g.name=s.genre WHERE COALESCE(s.genre,'')<>''").run();
+    await db.prepare("INSERT OR REPLACE INTO settings(key,value,description) VALUES(?,?,?)").bind(key,"1","Backfill thể loại chính sang quan hệ nhiều thể loại.").run();
+  }
 }
 async function ensureOfficialYouTubeCatalog(db: D1Database): Promise<void> {
   await ensureMusicCatalogSchema(db);
@@ -61,6 +66,8 @@ async function ensureOfficialYouTubeCatalog(db: D1Database): Promise<void> {
     await db.prepare("INSERT OR REPLACE INTO settings(key,value,description) VALUES(?,?,?)")
       .bind(repairKey,"1","Chuẩn hóa UTF-8 cho dữ liệu danh mục khởi tạo đã biết.").run();
   }
+  const catalogSeed = await db.prepare("SELECT value FROM settings WHERE key=?").bind("official_youtube_catalog_v2").first<{value:string}>();
+  if (catalogSeed?.value === "1") return;
   for (const [name,description] of CATALOG_GENRES) {
     const slug = name.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").replace(/Đ/g,"d").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
     await db.prepare("INSERT OR IGNORE INTO genres(name,slug,description) VALUES(?,?,?)").bind(name,slug,description).run();
