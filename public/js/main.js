@@ -158,7 +158,7 @@ function openDrawer() {
       if (!item) return h("div", { class: "mobile-nav-divider" });
       return h("a", {
         href: item[1],
-        class: (location.hash || "#/") === item[1] ? "active" : "",
+        class: location.pathname === (item[1].slice(1) || "/") ? "active" : "",
         onClick: closeDrawer,
         text: item[0],
       });
@@ -199,10 +199,9 @@ installBtn.onclick = () => {
 
 // Hash Router
 async function route() {
-  const raw = (location.hash || "#/").slice(1);
-  const [pathPart, qs = ""] = raw.split("?");
-  const clean = (pathPart || "/").replace(/^\/+|\/+$/g, "");
-  const queryParams = new URLSearchParams(qs);
+  const pathPart = location.pathname || "/";
+  const clean = pathPart.replace(/^\/+|\/+$/g, "");
+  const queryParams = new URLSearchParams(location.search);
   const parts = clean ? clean.split("/") : [];
 
   const isAdmin = parts[0] === "admin";
@@ -257,34 +256,47 @@ async function route() {
   }
 }
 
-let currentHash = location.hash || "#/";
-let suppressHashGuard = false;
+let currentPath = location.pathname + location.search;
 
+async function confirmRouteChange() {
+  if (!hasUnsavedChanges()) return true;
+  const ok = await confirmDialog(
+    "Chưa lưu thay đổi",
+    "Bạn có dữ liệu đang chỉnh sửa chưa được lưu. Bạn có chắc muốn rời khỏi trang này?",
+    "Rời trang",
+    true,
+    "Ở lại"
+  );
+  if (!ok) return false;
+  clearAllDirty();
+  closeModal();
+  return true;
+}
+
+// Normalize old #/ links into clean path URLs without breaking saved bookmarks.
 window.addEventListener("hashchange", async () => {
-  const nextHash = location.hash || "#/";
-  if (suppressHashGuard) {
-    suppressHashGuard = false;
+  const legacyHash = location.hash;
+  if (!legacyHash.startsWith("#/")) return;
+  const nextPath = legacyHash.slice(1);
+  if (!(await confirmRouteChange())) {
+    history.replaceState(null, "", currentPath);
     return;
   }
-  if (hasUnsavedChanges()) {
-    const ok = await confirmDialog(
-      "Chưa lưu thay đổi",
-      "Bạn có dữ liệu đang chỉnh sửa chưa được lưu. Bạn có chắc muốn rời khỏi trang này?",
-      "Rời trang",
-      true,
-      "Ở lại"
-    );
-    if (!ok) {
-      suppressHashGuard = true;
-      location.hash = currentHash;
-      return;
-    }
-    clearAllDirty();
-    closeModal();
-  }
-  currentHash = nextHash;
+  history.replaceState(null, "", nextPath);
+  currentPath = location.pathname + location.search;
   closeDrawer();
-  route();
+  await route();
+  window.scrollTo({ top: 0 });
+});
+
+window.addEventListener("popstate", async () => {
+  if (!(await confirmRouteChange())) {
+    history.pushState(null, "", currentPath);
+    return;
+  }
+  currentPath = location.pathname + location.search;
+  closeDrawer();
+  await route();
   window.scrollTo({ top: 0 });
 });
 
@@ -305,11 +317,16 @@ if ("serviceWorker" in navigator) {
 // Initial boot
 (async () => {
   await Promise.all([app.refreshConfig(), app.refreshUser()]);
-  // Support shared playlist query link (?pl=123)
-  const plParam = new URLSearchParams(location.search).get("pl");
-  if (plParam && /^\d+$/.test(plParam) && !location.hash) {
-    location.hash = `#/playlists/${plParam}`;
+  // Normalize legacy hash URLs and preserve shared playlist links.
+  const legacyHash = location.hash;
+  if (legacyHash.startsWith("#/")) {
+    history.replaceState(null, "", legacyHash.slice(1));
   } else {
-    await route();
+    const plParam = new URLSearchParams(location.search).get("pl");
+    if (plParam && /^\d+$/.test(plParam) && location.pathname === "/") {
+      history.replaceState(null, "", `/playlists/${plParam}`);
+    }
   }
-})();
+  currentPath = location.pathname + location.search;
+  await route();
+})();;
