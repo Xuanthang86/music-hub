@@ -1044,23 +1044,33 @@ export function createPlayer(app) {
     notify();
   }
 
+  function isBackgroundAudioSong(song) {
+    if (!song || song.source_type !== "audio") return false;
+    try {
+      const url = new URL(song.source_url || "");
+      return url.protocol === "https:" && Boolean(url.hostname);
+    } catch {
+      return false;
+    }
+  }
+
   function playList(list, index = 0, opts = {}) {
     if (!list?.length) return;
-    state.queue = [...list];
-    const targetIdx = Math.max(0, Math.min(index, list.length - 1));
+    let playableList = list;
+    let targetIdx = Math.max(0, Math.min(index, list.length - 1));
+
     if (opts.background) {
       setWatchExpanded(false);
-      if (isYouTubeSong(list[targetIdx])) {
-        try {
-          if (!sessionStorage.getItem("mh_yt_bg_hint")) {
-            sessionStorage.setItem("mh_yt_bg_hint", "1");
-            toast("Bài này dùng nguồn YouTube nên cần giữ trình duyệt mở (khóa màn hình/thoát app sẽ tự tạm dừng).");
-          }
-        } catch {
-          // ignore storage errors
-        }
+      const selectedSong = list[targetIdx];
+      if (!isBackgroundAudioSong(selectedSong)) {
+        toast("Bài này chưa có luồng âm thanh HTTPS trực tiếp để phát nền. Vui lòng chọn bài có nhãn Phát nền.", "error");
+        return;
       }
+      playableList = list.filter(isBackgroundAudioSong);
+      targetIdx = playableList.indexOf(selectedSong);
     }
+
+    state.queue = [...playableList];
     playAt(targetIdx, { openWatch: Boolean(opts.openWatch) });
   }
 

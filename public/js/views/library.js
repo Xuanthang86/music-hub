@@ -184,7 +184,7 @@ export async function renderExplore(container, app, queryParams, opts = {}) {
       q: state.q,
       genre: state.genre,
       artist: state.artist,
-      source: isBgMode ? "" : state.source,
+      source: isBgMode ? "audio" : state.source,
       sort: state.sort === "random" ? "newest" : state.sort,
       page: String(state.page),
       limit: String(pageLimit),

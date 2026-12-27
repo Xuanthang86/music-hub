@@ -844,7 +844,7 @@ export async function handlePublicRoutes(
     else if (sort === "popular") orderBy = "s.play_count DESC, s.id DESC";
 
     const where =
-      "WHERE s.published=1 AND instr(s.search,?1)>0 AND (?2='' OR s.artist=?2) AND (?3=0 OR s.artist_id=?3) AND (?4=0 OR s.album_id=?4) AND (?5='' OR s.genre=?5 OR EXISTS (SELECT 1 FROM song_genres sg JOIN genres gx ON gx.id=sg.genre_id WHERE sg.song_id=s.id AND gx.name=?5)) AND (?6='' OR s.source_type=?6)";
+      "WHERE s.published=1 AND instr(s.search,?1)>0 AND (?2='' OR s.artist=?2) AND (?3=0 OR s.artist_id=?3) AND (?4=0 OR s.album_id=?4) AND (?5='' OR s.genre=?5 OR EXISTS (SELECT 1 FROM song_genres sg JOIN genres gx ON gx.id=sg.genre_id WHERE sg.song_id=s.id AND gx.name=?5)) AND (?6='' OR s.source_type=?6) AND (?6<>'audio' OR lower(trim(s.source_url)) LIKE 'https://%')";
 
     const [totalRow, list] = await Promise.all([
       db

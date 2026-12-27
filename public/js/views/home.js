@@ -306,7 +306,16 @@ export async function renderHome(container, app, opts = {}) {
   );
 
   const feedBody = h("div");
-  const audioCount = feedList.filter((s) => s.source_type === "audio").length;
+  const isBackgroundPlayable = (song) => {
+    if (!song || song.source_type !== "audio") return false;
+    try {
+      const url = new URL(song.source_url || "");
+      return url.protocol === "https:" && Boolean(url.hostname);
+    } catch {
+      return false;
+    }
+  };
+  const audioCount = feedList.filter(isBackgroundPlayable).length;
   const videoCount = feedList.filter((s) => s.source_type === "youtube").length;
   let activeSourceFilter = "all";
 
@@ -435,7 +444,7 @@ export async function renderHome(container, app, opts = {}) {
 
     const visibleList =
       activeSourceFilter === "audio"
-        ? feedList.filter((s) => s.source_type === "audio")
+        ? feedList.filter(isBackgroundPlayable)
         : activeSourceFilter === "youtube"
         ? feedList.filter((s) => s.source_type === "youtube")
         : feedList;
