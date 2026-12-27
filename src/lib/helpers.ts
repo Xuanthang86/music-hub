@@ -1,7 +1,7 @@
 export const MAX_TOTAL_BYTES = 9e9; // chừa biên dưới 10 GB miễn phí của R2
 export const MAX_IMAGE_BYTES = 3e6; // 3 MB cho ảnh bìa / avatar
 export const SONG_COLS =
-  "s.id,s.title,s.artist,s.genre,s.license,s.license_url,s.attribution,s.source_url,s.artist_id,s.album_id,s.source_id,s.duration,s.description,s.cover_key,s.play_count,s.created_at,s.source_type,s.youtube_id,a.title AS album_title,a.cover_key AS album_cover_key,a.cover_url AS album_cover_url";
+  "s.id,s.title,s.artist,s.genre,COALESCE((SELECT GROUP_CONCAT(g.name, ' · ') FROM song_genres sg JOIN genres g ON g.id=sg.genre_id WHERE sg.song_id=s.id),s.genre) AS genre_tags,s.license,s.license_url,s.attribution,s.source_url,s.artist_id,s.album_id,s.source_id,s.duration,s.description,s.cover_key,s.play_count,s.created_at,s.source_type,s.youtube_id,a.title AS album_title,a.cover_key AS album_cover_key,a.cover_url AS album_cover_url";
 
 export const json = (d: unknown, status = 200, h: HeadersInit = {}) =>
   Response.json(d, { status, headers: h });
@@ -344,7 +344,13 @@ export async function ensureMissingColumns(db: D1Database): Promise<void> {
     try { await db.prepare(sql).run(); } catch { /* duplicate column or missing base table */ }
   }
 
+  try {
+    await db.prepare("CREATE TABLE IF NOT EXISTS song_genres(song_id INTEGER NOT NULL REFERENCES songs(id) ON DELETE CASCADE,genre_id INTEGER NOT NULL REFERENCES genres(id) ON DELETE CASCADE,PRIMARY KEY(song_id,genre_id))").run();
+    await db.prepare("INSERT OR IGNORE INTO song_genres(song_id,genre_id) SELECT s.id,g.id FROM songs s JOIN genres g ON g.name=s.genre WHERE COALESCE(s.genre,'')<>''").run();
+  } catch { /* initialized by catalog bootstrap */ }
+
   const indexes = [
+    "CREATE INDEX IF NOT EXISTS song_genres_genre_idx ON song_genres(genre_id,song_id)",
     "CREATE INDEX IF NOT EXISTS songs_source_type_idx ON songs(source_type, published)",
     "CREATE INDEX IF NOT EXISTS songs_artist_idx ON songs(artist_id, published)",
     "CREATE INDEX IF NOT EXISTS songs_album_idx ON songs(album_id, published)",
