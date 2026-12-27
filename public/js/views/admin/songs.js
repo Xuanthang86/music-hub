@@ -72,7 +72,7 @@ export async function viewSongs({ body, actionSlot, app }) {
 
     const syncMode = () => {
       const isYt = modeSel.value === "youtube";
-      ytRow.hidden = !isYt;
+      ytRow.style.display = isYt ? "flex" : "none";
       ytIn.required = isYt;
       sourceUrlLabel.textContent = isYt ? "URL video YouTube (HTTPS)" : "URL luồng âm thanh trực tiếp (HTTPS)";
       sourceUrlIn.placeholder = isYt
