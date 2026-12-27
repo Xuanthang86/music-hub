@@ -696,7 +696,7 @@ export async function handleAdminRoutes(
   }
 
   if (sub === "ingestion/run" && method === "POST") {
-    const result = await runCatalogIngestion(db);
+    const result = await runCatalogIngestion(db, env.YOUTUBE_API_KEY || "");
     await logAudit(db,me,"ingestion.run","catalog","",`Đồng bộ thủ công: ${result.feeds_checked} nguồn, ${result.candidates_added} ứng viên mới, ${result.errors} lỗi`);
     return json({ok:true,...result});
   }
