@@ -199,6 +199,7 @@ export async function saveImageToR2(env: Env, file: File): Promise<{ key: string
   const ext =
     mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : mime === "image/gif" ? "gif" : "jpg";
   const key = `img_${digest}_${ext}`;
+  if (!env.R2) throw new Error("Tính năng tải ảnh lên đã tắt. Hãy dùng URL ảnh HTTPS bên ngoài.");
   await env.R2.put(key, buf);
   return { key, mime };
 }
