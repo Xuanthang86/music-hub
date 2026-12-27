@@ -38,7 +38,8 @@ export function renderTrackRow(song, list, index, app, opts = {}) {
   });
 
   const tagParts = [];
-  if (song.genre) tagParts.push(song.genre);
+  const genreTags = String(song.genre_tags || song.genre || "").split(" · ").filter(Boolean);
+  tagParts.push(...genreTags);
   if (song.source_type === "youtube") tagParts.push("YouTube");
   else if (song.license) tagParts.push(song.license);
   if (song.duration > 0) tagParts.push(formatDuration(song.duration));
@@ -150,7 +151,7 @@ export function openSongDetailModal(songId, list, index, app) {
             song.artist ? h("div", { class: "track-artist", text: song.artist }) : null,
             h("div", { class: "track-meta track-meta-tags" }, metaTags([
               song.album_title || null,
-              song.genre || null,
+              ...(String(song.genre_tags || song.genre || "").split(" · ").filter(Boolean)),
               song.source_type === "youtube" ? "YouTube" : null,
               song.duration > 0 ? formatDuration(song.duration) : null,
               `${song.play_count || 0} lượt nghe`,
