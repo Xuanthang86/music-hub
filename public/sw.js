@@ -1,4 +1,4 @@
-const CACHE_NAME = "mh-v51";
+const CACHE_NAME = "mh-v54";
 const SHELL = [
   "/",
   "/manifest.json",
@@ -51,7 +51,7 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/api/")) return;
   if (SHELL.includes(url.pathname)) {
     event.respondWith(
-      fetch(event.request)
+      fetch(event.request, { cache: "no-store" })
         .then((res) => {
           if (res.ok) {
             const copy = res.clone();

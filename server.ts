@@ -356,7 +356,12 @@ function serveStatic(req: http.IncomingMessage, res: http.ServerResponse) {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
   };
-  if (path.basename(target) === "sw.js") {
+  if (
+    path.basename(target) === "sw.js" ||
+    ext === ".html" ||
+    ext === ".css" ||
+    ext === ".js"
+  ) {
     headers["Cache-Control"] = "no-cache";
   }
 

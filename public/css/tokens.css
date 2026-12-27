@@ -192,6 +192,6 @@ img {
 @media (max-width: 767px) {
   :root {
     --header-h: 56px;
-    --player-h: 62px;
+    --player-h: 74px;
   }
 }
