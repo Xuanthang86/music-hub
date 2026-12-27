@@ -637,19 +637,29 @@ export function createPlayer(app) {
     if (btnClosePlayer) btnClosePlayer.replaceChildren(icon("close"));
   }
 
+  function setMediaPlaybackState(nextState) {
+    if (!("mediaSession" in navigator)) return;
+    try {
+      navigator.mediaSession.playbackState = nextState;
+    } catch {
+      // Media Session is optional and differs between browsers.
+    }
+  }
+
   function updateMediaPosition() {
     if (!("mediaSession" in navigator) || typeof navigator.mediaSession.setPositionState !== "function") return;
+    if (!currentSong()) return;
     const dur = activeDuration();
     const pos = activeTime();
     if (!Number.isFinite(dur) || dur <= 0 || !Number.isFinite(pos) || pos < 0) return;
     try {
       navigator.mediaSession.setPositionState({
         duration: dur,
-        playbackRate: 1,
+        playbackRate: Number(audio.playbackRate) || 1,
         position: Math.min(pos, dur),
       });
     } catch {
-      // ignore unsupported position updates
+      // Ignore unsupported or temporarily invalid position updates.
     }
   }
 
@@ -668,6 +678,7 @@ export function createPlayer(app) {
       coverWrap.replaceChildren(safeImg("/assets/artwork-acoustic.jpg", "Ảnh bìa mặc định"));
       if ("mediaSession" in navigator) {
         navigator.mediaSession.metadata = null;
+        setMediaPlaybackState("none");
       }
       return;
     }
@@ -683,8 +694,12 @@ export function createPlayer(app) {
         title: song.title,
         artist: song.artist || "Music Hub",
         album: song.album_title || "Music Hub",
-        artwork: [{ src: absCover, sizes: "512x512" }],
+        artwork: [96, 128, 192, 256, 384, 512].map((size) => ({
+          src: absCover,
+          sizes: `${size}x${size}`,
+        })),
       });
+      setMediaPlaybackState(isPlayingNow() ? "playing" : "paused");
     }
   }
 
@@ -836,13 +851,13 @@ export function createPlayer(app) {
             setYtPlaying(true);
             startYtTick();
             updateIcons();
-            if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
+            if ("mediaSession" in navigator) setMediaPlaybackState("playing");
           } else if (st === YT.PlayerState.PAUSED) {
             setYtPlaying(false);
             stopYtTick();
             savePlaybackPos(true);
             updateIcons();
-            if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
+            if ("mediaSession" in navigator) setMediaPlaybackState("paused");
           } else if (st === YT.PlayerState.BUFFERING && state.ytPendingAutoplay) {
             setYtPlaying(true);
             updateIcons();
@@ -946,7 +961,7 @@ export function createPlayer(app) {
     if (autoplay) {
       setYtPlaying(true);
       updateIcons();
-      if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
+      if ("mediaSession" in navigator) setMediaPlaybackState("playing");
       setTimeout(() => {
         if (state.ytPendingId !== videoId || !state.ytPendingAutoplay || !state.ytReady || !state.ytPlayer?.getPlayerState) return;
         const st = state.ytPlayer.getPlayerState();
@@ -1517,17 +1532,17 @@ export function createPlayer(app) {
   });
   audio.addEventListener("play", () => {
     updateIcons();
-    if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
+    if ("mediaSession" in navigator) setMediaPlaybackState("playing");
   });
   audio.addEventListener("playing", () => {
     updateIcons();
-    if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
+    if ("mediaSession" in navigator) setMediaPlaybackState("playing");
     updateMediaPosition();
   });
   audio.addEventListener("pause", () => {
     updateIcons();
     savePlaybackPos(true);
-    if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
+    if ("mediaSession" in navigator) setMediaPlaybackState("paused");
   });
   audio.addEventListener("error", () => {
     if (currentSong() && !isYouTubeSong()) {
@@ -1569,6 +1584,7 @@ export function createPlayer(app) {
   window.addEventListener("pagehide", () => savePlaybackPos(true));
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
+      // Do not pause the native audio element: browsers may continue it in the background.
       savePlaybackPos(true);
       return;
     }
@@ -1585,6 +1601,8 @@ export function createPlayer(app) {
       updateIcons();
     } else if (!isYouTubeSong() && currentSong()) {
       syncSeekUi(audio.currentTime || 0, audio.duration || currentSong()?.duration || 0);
+      setMediaPlaybackState(audio.paused ? "paused" : "playing");
+      updateMediaPosition();
       updateIcons();
     }
   });
@@ -1659,7 +1677,7 @@ export function createPlayer(app) {
         stopYouTube(false);
         savePlaybackPos(true);
         updateIcons();
-        if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
+        if ("mediaSession" in navigator) setMediaPlaybackState("paused");
       }],
       ["previoustrack", () => step(-1, { manual: true })],
       ["nexttrack", () => step(1, { manual: true })],
@@ -1670,6 +1688,7 @@ export function createPlayer(app) {
           if (details?.seekTime != null && Number.isFinite(dur) && dur > 0) {
             const target = Math.max(0, Math.min(details.seekTime, dur));
             if (isYouTubeSong() && state.ytReady && state.ytPlayer?.seekTo) state.ytPlayer.seekTo(target, true);
+            else if (details?.fastSeek && typeof audio.fastSeek === "function") audio.fastSeek(target);
             else audio.currentTime = target;
             updateMediaPosition();
           }
