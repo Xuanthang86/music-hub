@@ -16,11 +16,5 @@
       "database_id": "b0e5cd74-2b72-4905-8080-2b89b37279ca",
       "migrations_dir": "migrations"
     }
-  ],
-  "r2_buckets": [
-    {
-      "binding": "R2",
-      "bucket_name": "music-hub-audio"
-    }
   ]
 }
