@@ -13,7 +13,7 @@ import {
   safeExternalUrl,
   slugify,
 } from "../lib/helpers.ts";
-import { runCatalogIngestion } from "../lib/catalog-ingestion.ts";
+import { ensureCatalogIngestionSchema, runCatalogIngestion } from "../lib/catalog-ingestion.ts";
 
 const ALLOWED_RIGHTS = new Set(["pending", "verified", "rejected"]);
 const ALLOWED_AI = new Set([
@@ -50,6 +50,7 @@ export async function handleAdminRoutes(
 
   const db = env.DB;
   const sub = path.slice(6);
+  if (sub.startsWith("ingestion/")) await ensureCatalogIngestionSchema(db);
 
   // DASHBOARD
   if (sub === "dashboard" && method === "GET") {
