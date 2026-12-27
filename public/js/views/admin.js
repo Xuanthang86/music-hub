@@ -4,6 +4,7 @@ import { viewDashboard } from "./admin/dashboard.js";
 import { viewModeration } from "./admin/moderation.js";
 import { ADMIN_SECTIONS } from "./admin/shared.js";
 import { viewSongs } from "./admin/songs.js";
+import { viewIngestion } from "./admin/ingestion.js";
 import { viewAudit, viewSettings, viewUsers } from "./admin/system.js";
 
 const VIEW_MAP = {
@@ -14,6 +15,7 @@ const VIEW_MAP = {
   albums: viewAlbums,
   genres: viewGenres,
   sources: viewSources,
+  ingestion: viewIngestion,
   users: viewUsers,
   audit: viewAudit,
   settings: viewSettings,
