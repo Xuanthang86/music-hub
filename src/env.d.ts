@@ -42,7 +42,7 @@ interface R2Bucket {
 
 interface Env {
   DB: D1Database;
-  R2: R2Bucket;
+  R2?: R2Bucket;
   ADMIN_SETUP_CODE?: string;
   GOOGLE_CLIENT_ID?: string;
 }
