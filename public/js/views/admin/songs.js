@@ -3,7 +3,6 @@ import {
   closeModal,
   confirmDialog,
   emptyState,
-  formatBytes,
   formatDuration,
   h,
   icon,
