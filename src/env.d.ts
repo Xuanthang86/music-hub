@@ -37,4 +37,20 @@ interface R2Bucket {
     key: string,
     value: ArrayBuffer | ArrayBufferView | string | ReadableStream<Uint8Array>
   ): Promise<void>;
+  delete(key: string): Promise<void>;
 }
+
+interface Env {
+  DB: D1Database;
+  R2: R2Bucket;
+  ADMIN_SETUP_CODE?: string;
+  GOOGLE_CLIENT_ID?: string;
+}
+
+type User = {
+  id: number;
+  role: string;
+  email: string;
+  display_name: string;
+  status: string;
+};

@@ -1,4 +1,54 @@
-const C = "mh-v1", SHELL = ["/", "/style.css", "/app.js", "/manifest.json"];
-self.addEventListener("install", e => e.waitUntil(caches.open(C).then(c => c.addAll(SHELL))));
-// Mạng trước, cache khi offline; không cache API hay audio
-self.addEventListener("fetch", e => { const u = new URL(e.request.url); if (SHELL.includes(u.pathname)) e.respondWith(fetch(e.request).catch(() => caches.match(e.request))); });
+const CACHE_NAME = "mh-v12";
+const SHELL = [
+  "/",
+  "/manifest.json",
+  "/css/tokens.css",
+  "/css/layout.css",
+  "/css/components.css",
+  "/css/admin.css",
+  "/js/main.js",
+  "/js/api.js",
+  "/js/ui.js",
+  "/js/player.js",
+  "/js/views/home.js",
+  "/js/views/library.js",
+  "/js/views/user.js",
+  "/js/views/admin.js"
+];
+
+self.addEventListener("install", (event) => {
+  self.skipWaiting();
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL).catch(() => {}))
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    )
+  );
+  self.clients.claim();
+});
+
+// Network-first for shell assets; never cache /api/* or audio streams
+self.addEventListener("fetch", (event) => {
+  if (event.request.method !== "GET") return;
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith("/api/")) return;
+  if (SHELL.includes(url.pathname)) {
+    event.respondWith(
+      fetch(event.request)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(event.request, copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => caches.match(event.request))
+    );
+  }
+});

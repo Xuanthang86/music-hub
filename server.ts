@@ -13,7 +13,7 @@ const R2_DIR = path.join(DATA_DIR, "r2");
 const DB_PATH = path.join(DATA_DIR, "music-hub.sqlite");
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = "0.0.0.0";
-const MAX_BODY_BYTES = 16 * 1024 * 1024;
+const MAX_BODY_BYTES = 22 * 1024 * 1024;
 
 fs.mkdirSync(R2_DIR, { recursive: true });
 
@@ -172,13 +172,23 @@ function createR2Adapter(): R2Bucket {
         fs.writeFileSync(fp, copy);
       }
     },
+
+    async delete(key: string): Promise<void> {
+      memory.delete(key);
+      const fp = safeR2Path(key);
+      if (fp && fs.existsSync(fp)) {
+        fs.unlinkSync(fp);
+      }
+    },
   };
 }
 
 const sqliteDb = initDatabase();
-const env = {
+const env: Env = {
   DB: createD1Adapter(sqliteDb),
   R2: createR2Adapter(),
+  ADMIN_SETUP_CODE: process.env.ADMIN_SETUP_CODE,
+  GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
 };
 
 const MIME_TYPES: Record<string, string> = {

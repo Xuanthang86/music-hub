@@ -1,0 +1,281 @@
+import { get } from "./api.js";
+import { createPlayer } from "./player.js";
+import { h, icon, openInstallModal, openReportModal } from "./ui.js";
+import { renderAdmin } from "./views/admin.js";
+import { renderHome } from "./views/home.js";
+import {
+  renderAlbumDetail,
+  renderAlbums,
+  renderArtistDetail,
+  renderArtists,
+  renderExplore,
+  renderGenres,
+} from "./views/library.js";
+import {
+  renderAccount,
+  renderFavorites,
+  renderHistory,
+  renderPlaylistDetail,
+  renderPlaylists,
+  renderQueuePage,
+} from "./views/user.js";
+
+const mainEl = document.getElementById("app-main");
+const footerEl = document.getElementById("site-footer");
+const noticeEl = document.getElementById("site-notice");
+const accountBtn = document.getElementById("header-account-btn");
+const mobileBtn = document.getElementById("mobile-menu-btn");
+const mobileDrawer = document.getElementById("mobile-drawer");
+const mobileBackdrop = document.getElementById("mobile-drawer-backdrop");
+const mobileClose = document.getElementById("mobile-drawer-close");
+const mobileNavList = document.getElementById("mobile-nav-list");
+const installBtn = document.getElementById("install-pwa-btn");
+
+const app = {
+  me: null,
+  favoriteIds: new Set(),
+  config: {
+    site_name: "Music Hub",
+    site_tagline: "Nghe nhạc trực tuyến, không quảng cáo",
+    site_notice: "",
+    allow_registration: true,
+    max_upload_mb: 15,
+    default_page_size: 20,
+    contact_email: "",
+    ios_store_url: "https://apps.apple.com/",
+    android_store_url: "https://play.google.com/store",
+    google_client_id: "",
+    footer_text: "Music Hub - Không gian nghe nhạc trực tuyến dành cho mọi thiết bị.",
+  },
+  player: null,
+  async refreshConfig() {
+    try {
+      const cfg = await get("config");
+      app.config = { ...app.config, ...cfg };
+      document.title = app.config.site_name;
+      document.getElementById("brand-link").textContent = app.config.site_name;
+      document.getElementById("footer-brand-name").textContent = app.config.site_name;
+      document.getElementById("footer-copy-name").textContent = app.config.site_name;
+      document.getElementById("footer-text").textContent = app.config.footer_text;
+      if (app.config.site_notice) {
+        noticeEl.textContent = app.config.site_notice;
+        noticeEl.hidden = false;
+      } else {
+        noticeEl.hidden = true;
+      }
+      const contactEl = document.getElementById("footer-contact");
+      if (app.config.contact_email) {
+        contactEl.textContent = `Liên hệ: ${app.config.contact_email}`;
+        contactEl.hidden = false;
+      } else {
+        contactEl.hidden = true;
+      }
+    } catch {
+      // keep defaults
+    }
+  },
+  async refreshUser() {
+    try {
+      app.me = await get("me");
+      if (app.me) {
+        const ids = await get("favorites/ids").catch(() => []);
+        app.favoriteIds = new Set(Array.isArray(ids) ? ids : []);
+      } else {
+        app.favoriteIds.clear();
+      }
+    } catch {
+      app.me = null;
+      app.favoriteIds.clear();
+    }
+    app.updateHeaderAccount();
+  },
+  updateHeaderAccount() {
+    if (!app.me) {
+      accountBtn.textContent = "Tài khoản";
+      accountBtn.href = "#/account";
+      return;
+    }
+    if (app.me.role === "admin") {
+      accountBtn.textContent = "Quản trị";
+      accountBtn.href = "#/admin";
+    } else {
+      const shortName = (app.me.display_name || app.me.email.split("@")[0]).slice(0, 14);
+      accountBtn.textContent = shortName;
+      accountBtn.href = "#/account";
+    }
+  },
+};
+
+app.player = createPlayer(app);
+
+// Keep playing highlight synced on track list rows
+app.player.subscribe(() => {
+  const curId = app.player.currentSong()?.id;
+  document.querySelectorAll(".track-row[data-song-id]").forEach((row) => {
+    row.classList.toggle("is-playing", Number(row.getAttribute("data-song-id")) === curId);
+  });
+});
+
+function setActiveNav(key) {
+  document.querySelectorAll(".primary-nav a[data-nav]").forEach((a) => {
+    a.classList.toggle("active", a.dataset.nav === key);
+  });
+}
+
+function closeDrawer() {
+  mobileDrawer.hidden = true;
+  mobileBackdrop.hidden = true;
+  mobileBtn.setAttribute("aria-expanded", "false");
+}
+
+function openDrawer() {
+  const links = [
+    ["Trang chủ", "#/"],
+    ["Khám phá bài hát", "#/explore"],
+    ["Nghệ sĩ", "#/artists"],
+    ["Album", "#/albums"],
+    ["Thể loại", "#/genres"],
+    null,
+    ["Playlist", "#/playlists"],
+    ["Yêu thích", "#/favorites"],
+    ["Lịch sử nghe", "#/history"],
+    ["Hàng đợi phát", "#/queue"],
+    null,
+    ["Tài khoản", "#/account"],
+  ];
+  if (app.me?.role === "admin") links.push(["Quản trị hệ thống", "#/admin"]);
+  mobileNavList.replaceChildren(
+    ...links.map((item) => {
+      if (!item) return h("div", { class: "mobile-nav-divider" });
+      return h("a", {
+        href: item[1],
+        class: (location.hash || "#/") === item[1] ? "active" : "",
+        onClick: closeDrawer,
+        text: item[0],
+      });
+    })
+  );
+  mobileDrawer.hidden = false;
+  mobileBackdrop.hidden = false;
+  mobileBtn.setAttribute("aria-expanded", "true");
+}
+
+mobileBtn.replaceChildren(icon("menu"));
+mobileClose.replaceChildren(icon("close"));
+mobileBtn.onclick = openDrawer;
+mobileClose.onclick = closeDrawer;
+mobileBackdrop.onclick = closeDrawer;
+
+document.getElementById("footer-year").textContent = String(new Date().getFullYear());
+document.querySelector('[data-action="open-report"]')?.addEventListener("click", (e) => {
+  e.preventDefault();
+  openReportModal(null, app);
+});
+
+// PWA install prompt & App Store / CH Play install dialog
+let deferredPrompt = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredPrompt = e;
+});
+installBtn.onclick = () => {
+  openInstallModal(
+    app,
+    () => deferredPrompt,
+    () => {
+      deferredPrompt = null;
+    }
+  );
+};
+
+// Hash Router
+async function route() {
+  const raw = (location.hash || "#/").slice(1);
+  const [pathPart, qs = ""] = raw.split("?");
+  const clean = (pathPart || "/").replace(/^\/+|\/+$/g, "");
+  const queryParams = new URLSearchParams(qs);
+  const parts = clean ? clean.split("/") : [];
+
+  const isAdmin = parts[0] === "admin";
+  mainEl.classList.toggle("is-admin", isAdmin);
+  footerEl.classList.toggle("is-hidden", isAdmin);
+
+  if (parts.length === 0) {
+    setActiveNav("home");
+    await renderHome(mainEl, app);
+  } else if (parts[0] === "explore" || parts[0] === "songs") {
+    setActiveNav("explore");
+    await renderExplore(mainEl, app, queryParams);
+  } else if (parts[0] === "artists" && parts[1]) {
+    setActiveNav("artists");
+    await renderArtistDetail(mainEl, app, parts[1]);
+  } else if (parts[0] === "artists") {
+    setActiveNav("artists");
+    await renderArtists(mainEl, app);
+  } else if (parts[0] === "albums" && parts[1]) {
+    setActiveNav("albums");
+    await renderAlbumDetail(mainEl, app, parts[1]);
+  } else if (parts[0] === "albums") {
+    setActiveNav("albums");
+    await renderAlbums(mainEl, app);
+  } else if (parts[0] === "genres") {
+    setActiveNav("explore");
+    await renderGenres(mainEl);
+  } else if (parts[0] === "library" || (parts[0] === "playlists" && !parts[1])) {
+    setActiveNav("library");
+    await renderPlaylists(mainEl, app);
+  } else if (parts[0] === "playlists" && parts[1]) {
+    setActiveNav("library");
+    await renderPlaylistDetail(mainEl, app, parts[1]);
+  } else if (parts[0] === "favorites") {
+    setActiveNav("library");
+    await renderFavorites(mainEl, app);
+  } else if (parts[0] === "history") {
+    setActiveNav("library");
+    await renderHistory(mainEl, app);
+  } else if (parts[0] === "queue") {
+    setActiveNav("library");
+    renderQueuePage(mainEl, app);
+  } else if (parts[0] === "account") {
+    setActiveNav("");
+    await renderAccount(mainEl, app);
+  } else if (parts[0] === "admin") {
+    setActiveNav("");
+    await renderAdmin(mainEl, app, parts[1] || "dashboard");
+  } else {
+    setActiveNav("home");
+    await renderHome(mainEl, app);
+  }
+}
+
+window.addEventListener("hashchange", () => {
+  closeDrawer();
+  route();
+  window.scrollTo({ top: 0 });
+});
+
+// Space key toggles play/pause when not typing in inputs
+window.addEventListener("keydown", (e) => {
+  const tag = (e.target?.tagName || "").toLowerCase();
+  if (e.code === "Space" && !["input", "textarea", "select", "button", "a"].includes(tag)) {
+    e.preventDefault();
+    app.player.togglePlay();
+  }
+});
+
+// Register Service Worker
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
+
+// Initial boot
+(async () => {
+  await Promise.all([app.refreshConfig(), app.refreshUser()]);
+  // Support shared playlist query link (?pl=123)
+  const plParam = new URLSearchParams(location.search).get("pl");
+  if (plParam && /^\d+$/.test(plParam) && !location.hash) {
+    location.hash = `#/playlists/${plParam}`;
+  } else {
+    await route();
+  }
+})();

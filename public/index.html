@@ -1,7 +1,134 @@
-<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Music Hub</title>
-<meta name="description" content="Nghe nhạc có giấy phép, không quảng cáo"><meta name="theme-color" content="#172033"><link rel="manifest" href="/manifest.json"><link rel="stylesheet" href="/style.css">
-<header><h1>Music Hub</h1><nav><button data-v="songs">Khám phá</button><button data-v="browse">Nghệ sĩ, thể loại</button><button data-v="playlists">Playlist</button><button data-v="favorites">Yêu thích</button><button data-v="history">Đã nghe</button><button data-v="queue">Hàng đợi</button><button data-v="account">Tài khoản</button><button id="install">Cài đặt</button></nav></header>
-<main><input id="q" type="search" placeholder="Tìm bài hát, nghệ sĩ, thể loại" aria-label="Tìm kiếm"><div id="view" aria-live="polite"></div></main>
-<footer><div id="now">Chọn một bài để nghe</div><audio id="au" controls preload="none"></audio>
-<div><button id="prev">Trước</button><button id="next">Sau</button><select id="mode" aria-label="Chế độ phát"><option value="queue">Phát hàng đợi</option><option value="single">Chỉ một bài</option><option value="one">Lặp một bài</option><option value="all">Lặp tất cả</option></select><button id="shuffle">Trộn</button><select id="sleep" aria-label="Hẹn giờ tắt"><option value="">Không hẹn giờ</option><option value="15">15 phút</option><option value="30">30 phút</option><option value="45">45 phút</option><option value="60">60 phút</option><option value="end">Hết bài này</option><option value="custom">Tùy chỉnh</option></select></div></footer>
-<script src="/app.js"></script>
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Music Hub</title>
+  <meta name="description" content="Nghe nhạc trực tuyến, không quảng cáo">
+  <meta property="og:title" content="Music Hub">
+  <meta property="og:description" content="Nghe nhạc trực tuyến, không quảng cáo">
+  <meta name="theme-color" content="#e6f2f6">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/layout.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/admin.css">
+</head>
+<body>
+  <a class="skip-link" href="#app-main">Chuyển đến nội dung chính</a>
+
+  <div id="site-notice" class="site-notice" hidden role="region" aria-label="Thông báo hệ thống"></div>
+
+  <header class="site-header" id="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#/" id="brand-link">Music Hub</a>
+
+      <nav class="primary-nav" aria-label="Điều hướng chính">
+        <a href="#/" data-nav="home">Trang chủ</a>
+        <a href="#/explore" data-nav="explore">Khám phá</a>
+        <a href="#/artists" data-nav="artists">Nghệ sĩ</a>
+        <a href="#/albums" data-nav="albums">Album</a>
+        <a href="#/library" data-nav="library">Thư viện</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="btn btn-header btn-sm" href="#/account" id="header-account-btn">Tài khoản</a>
+        <button class="icon-btn mobile-menu-btn" id="mobile-menu-btn" type="button" aria-label="Mở menu điều hướng" aria-expanded="false" aria-controls="mobile-drawer"></button>
+      </div>
+    </div>
+  </header>
+
+  <div id="mobile-drawer-backdrop" class="drawer-backdrop" hidden></div>
+  <aside id="mobile-drawer" class="mobile-drawer" aria-label="Menu điều hướng di động" hidden>
+    <div class="mobile-drawer-head">
+      <span class="brand-dark">Music Hub</span>
+      <button class="icon-btn" id="mobile-drawer-close" type="button" aria-label="Đóng menu"></button>
+    </div>
+    <nav class="mobile-nav-list" id="mobile-nav-list"></nav>
+  </aside>
+
+  <main id="app-main" class="app-main" tabindex="-1" aria-live="polite"></main>
+
+  <footer class="site-footer" id="site-footer">
+    <div class="footer-inner">
+      <div class="footer-grid">
+        <div class="footer-brand-col">
+          <div class="footer-brand" id="footer-brand-name">Music Hub</div>
+          <p class="footer-desc" id="footer-text">Music Hub - Không gian nghe nhạc trực tuyến dành cho mọi thiết bị.</p>
+        </div>
+        <div class="footer-col">
+          <h3 class="footer-heading">Khám phá</h3>
+          <a href="#/explore">Bài hát</a>
+          <a href="#/artists">Nghệ sĩ</a>
+          <a href="#/albums">Album</a>
+          <a href="#/genres">Thể loại</a>
+        </div>
+        <div class="footer-col">
+          <h3 class="footer-heading">Cá nhân</h3>
+          <a href="#/library">Thư viện cá nhân</a>
+          <a href="#/playlists">Playlist</a>
+          <a href="#/favorites">Yêu thích</a>
+          <a href="#/history">Lịch sử nghe</a>
+        </div>
+        <div class="footer-col footer-col-wide">
+          <h3 class="footer-heading">Tài khoản & Ứng dụng</h3>
+          <a href="#/account">Tài khoản</a>
+          <a href="#/explore" data-action="open-report">Báo cáo nội dung</a>
+          <button type="button" class="footer-link-btn" id="install-pwa-btn">Cài đặt ứng dụng</button>
+          <span class="footer-contact" id="footer-contact" hidden></span>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>Copyright © <span id="footer-year"></span> by <span id="footer-copy-name">Music Hub</span></span>
+      </div>
+    </div>
+  </footer>
+
+  <div class="player-dock" id="player-dock" role="region" aria-label="Trình phát nhạc">
+    <audio id="audio-el" preload="none"></audio>
+    <div class="player-progress-track" id="player-seek-wrap">
+      <input type="range" id="player-seek" class="player-seek" min="0" max="100" value="0" step="0.1" aria-label="Tua thời gian phát">
+    </div>
+    <div class="player-inner">
+      <div class="player-meta">
+        <div class="player-cover" id="player-cover">
+          <img src="/assets/artwork-acoustic.jpg" alt="Ảnh bìa đang phát" referrerpolicy="no-referrer">
+        </div>
+        <div class="player-text">
+          <div class="player-title" id="player-title">Chọn một bài để nghe</div>
+          <div class="player-artist" id="player-artist">Sẵn sàng phát nhạc</div>
+        </div>
+      </div>
+
+      <div class="player-controls">
+        <button class="icon-btn hide-xs" id="btn-shuffle" type="button" aria-label="Trộn hàng đợi" title="Trộn hàng đợi"></button>
+        <button class="icon-btn" id="btn-prev" type="button" aria-label="Bài trước" title="Bài trước"></button>
+        <button class="icon-btn player-play-btn" id="btn-play" type="button" aria-label="Phát" title="Phát"></button>
+        <button class="icon-btn" id="btn-next" type="button" aria-label="Bài tiếp theo" title="Bài tiếp theo"></button>
+        <button class="icon-btn hide-xs" id="btn-mode" type="button" aria-label="Chế độ phát" title="Chế độ phát"></button>
+      </div>
+
+      <div class="player-extra">
+        <span class="player-time mono hide-sm" id="player-time">0:00 / 0:00</span>
+        <div class="player-volume hide-md">
+          <button class="icon-btn" id="btn-mute" type="button" aria-label="Tắt hoặc bật âm thanh"></button>
+          <input type="range" id="player-volume" min="0" max="1" step="0.02" value="0.9" aria-label="Âm lượng">
+        </div>
+        <button class="icon-btn hide-xs" id="btn-sleep" type="button" aria-label="Hẹn giờ tắt nhạc" title="Hẹn giờ tắt nhạc"></button>
+        <button class="icon-btn" id="btn-queue" type="button" aria-label="Mở hàng đợi phát" title="Hàng đợi phát"></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-root" class="modal-root" hidden></div>
+  <div id="sheet-root" class="sheet-root" hidden></div>
+  <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>
