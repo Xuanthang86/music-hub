@@ -61,14 +61,15 @@ async function handleWithRecovery(req: Request, env: Env): Promise<Response> {
     return withSecurityHeaders(await api(req, env));
   } catch (e) {
     if (isMissingSchemaError(e) && retryReq) {
+      console.error('Music Hub D1 schema recovery triggered:', e);
       try {
         await ensureMissingColumns(env.DB);
         return withSecurityHeaders(await api(retryReq, env));
       } catch (retryErr) {
-        console.error(retryErr);
+        console.error('Music Hub D1 schema recovery failed:', retryErr);
       }
     } else {
-      console.error(e);
+      console.error('Music Hub Worker request failed:', e);
     }
     return withSecurityHeaders(fail("Lỗi máy chủ hoặc dữ liệu không hợp lệ", 500));
   }
