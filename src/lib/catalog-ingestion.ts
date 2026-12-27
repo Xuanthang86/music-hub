@@ -16,12 +16,14 @@ export async function ensureCatalogIngestionSchema(db: D1Database): Promise<void
     title TEXT NOT NULL, artist TEXT NOT NULL DEFAULT '', channel_name TEXT NOT NULL DEFAULT '',
     genre TEXT NOT NULL DEFAULT 'Nhạc Việt Nam', source_url TEXT NOT NULL,
     thumbnail_url TEXT NOT NULL DEFAULT '', external_published_at TEXT,
+    embed_status TEXT NOT NULL DEFAULT 'unknown',
     status TEXT NOT NULL DEFAULT 'pending_review' CHECK(status IN('pending_review','imported','rejected')),
     song_id INTEGER REFERENCES songs(id) ON DELETE SET NULL,
     discovered_at TEXT DEFAULT CURRENT_TIMESTAMP, reviewed_at TEXT
   )`).run();
   try { await db.prepare("ALTER TABLE source_feeds ADD COLUMN uploads_playlist_id TEXT NOT NULL DEFAULT ''").run(); } catch { /* exists */ }
   try { await db.prepare("ALTER TABLE source_feeds ADD COLUMN next_page_token TEXT NOT NULL DEFAULT ''").run(); } catch { /* exists */ }
+  try { await db.prepare("ALTER TABLE catalog_candidates ADD COLUMN embed_status TEXT NOT NULL DEFAULT 'unknown'").run(); } catch { /* exists */ }
   await db.prepare("CREATE INDEX IF NOT EXISTS source_feeds_enabled_idx ON source_feeds(enabled,id)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS catalog_candidates_status_idx ON catalog_candidates(status,discovered_at DESC)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS catalog_candidates_source_idx ON catalog_candidates(source_id,discovered_at DESC)").run();
@@ -134,7 +136,7 @@ function tag(block: string, name: string): string {
 }
 
 function extractEntries(xml: string): Array<{
-  id: string; title: string; artist: string; published: string; thumbnail: string;
+  id: string; title: string; artist: string; published: string; thumbnail: string; embedStatus: string;
 }> {
   const entries = xml.match(/<entry(?:\s[^>]*)?>[\s\S]*?<\/entry>/gi) ?? [];
   return entries.slice(0, 20).flatMap((entry) => {
@@ -144,7 +146,7 @@ function extractEntries(xml: string): Array<{
     const published = tag(entry, "published").slice(0, 40);
     const thumb = entry.match(/<media:thumbnail[^>]+url=["']([^"']+)["']/i)?.[1] ?? "";
     if (!/^[A-Za-z0-9_-]{11}$/.test(id) || !title) return [];
-    return [{ id, title, artist, published, thumbnail: /^https:\/\//i.test(thumb) ? thumb : "" }];
+    return [{ id, title, artist, published, thumbnail: /^https:\/\//i.test(thumb) ? thumb : "", embedStatus: "unknown" }];
   });
 }
 
@@ -172,7 +174,7 @@ export async function runCatalogIngestion(db: D1Database, apiKey = ""): Promise<
         throw new Error("Feed URL hoặc Channel ID không hợp lệ");
       }
 
-      let entries: Array<{id:string;title:string;artist:string;published:string;thumbnail:string}> = [];
+      let entries: Array<{id:string;title:string;artist:string;published:string;thumbnail:string;embedStatus:string}> = [];
       let nextPageToken = feed.next_page_token || "";
       let uploadsPlaylistId = feed.uploads_playlist_id || "";
       if (apiKey) {
@@ -191,11 +193,19 @@ export async function runCatalogIngestion(db: D1Database, apiKey = ""): Promise<
           const response = await fetch("https://www.googleapis.com/youtube/v3/playlistItems?" + query.toString(), { signal: AbortSignal.timeout(8000) });
           if (!response.ok) throw new Error("YouTube Data API playlistItems.list HTTP " + response.status);
           const data = await response.json() as { items?: Array<{snippet?:{title?:string;channelTitle?:string;publishedAt?:string;thumbnails?:{high?:{url?:string};medium?:{url?:string}}};contentDetails?:{videoId?:string}}>; nextPageToken?:string };
-          for (const row of data.items || []) {
+          const pageEntries = (data.items || []).flatMap((row) => {
             const id = row.contentDetails?.videoId || "";
             const title = row.snippet?.title || "";
-            if (!/^[A-Za-z0-9_-]{11}$/.test(id) || !title || title === "Deleted video" || title === "Private video") continue;
-            entries.push({ id, title:title.slice(0,200), artist:(row.snippet?.channelTitle || feed.channel_name).slice(0,120), published:(row.snippet?.publishedAt || "").slice(0,40), thumbnail:row.snippet?.thumbnails?.high?.url || row.snippet?.thumbnails?.medium?.url || "" });
+            if (!/^[A-Za-z0-9_-]{11}$/.test(id) || !title || title === "Deleted video" || title === "Private video") return [];
+            return [{ id, title:title.slice(0,200), artist:(row.snippet?.channelTitle || feed.channel_name).slice(0,120), published:(row.snippet?.publishedAt || "").slice(0,40), thumbnail:row.snippet?.thumbnails?.high?.url || row.snippet?.thumbnails?.medium?.url || "", embedStatus:"verified" }];
+          });
+          if (pageEntries.length) {
+            const verifyUrl = "https://www.googleapis.com/youtube/v3/videos?part=status&id=" + pageEntries.map((item) => item.id).join(",") + "&key=" + encodeURIComponent(apiKey);
+            const verifyResponse = await fetch(verifyUrl,{signal:AbortSignal.timeout(8000)});
+            if (!verifyResponse.ok) throw new Error("YouTube Data API videos.list HTTP " + verifyResponse.status);
+            const verifyData = await verifyResponse.json() as {items?:Array<{id:string;status?:{embeddable?:boolean;privacyStatus?:string}}>};
+            const embeddable = new Set((verifyData.items || []).filter((item) => item.status?.embeddable === true && item.status?.privacyStatus === "public").map((item) => item.id));
+            entries.push(...pageEntries.filter((item) => embeddable.has(item.id)));
           }
           nextPageToken = data.nextPageToken || "";
           if (!nextPageToken) break;
@@ -209,7 +219,7 @@ export async function runCatalogIngestion(db: D1Database, apiKey = ""): Promise<
       }
       for (const item of entries) {
         const sourceUrl = "https://www.youtube.com/watch?v=" + item.id;
-        const result = await db.prepare("INSERT OR IGNORE INTO catalog_candidates (external_id,source_id,feed_id,title,artist,channel_name,genre,source_url,thumbnail_url,external_published_at) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(item.id,feed.source_id,feed.id,item.title,item.artist || feed.channel_name,feed.channel_name,feed.genre || "Nhạc Việt Nam",sourceUrl,item.thumbnail,item.published || null).run();
+        const result = await db.prepare("INSERT OR IGNORE INTO catalog_candidates (external_id,source_id,feed_id,title,artist,channel_name,genre,source_url,thumbnail_url,external_published_at,embed_status) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(item.id,feed.source_id,feed.id,item.title,item.artist || feed.channel_name,feed.channel_name,feed.genre || "Nhạc Việt Nam",sourceUrl,item.thumbnail,item.published || null,item.embedStatus).run();
         added += result.meta.changes || 0;
       }
 
