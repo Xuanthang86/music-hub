@@ -3,7 +3,7 @@ import { h } from "../../ui.js";
 export const ADMIN_SECTIONS = [
   ["dashboard", "Tổng quan"],
   ["songs", "Quản lý nhạc"],
-  ["moderation", "Kiểm duyệt & bản quyền"],
+  ["moderation", "Kiểm duyệt"],
   ["artists", "Nghệ sĩ"],
   ["albums", "Album"],
   ["genres", "Thể loại"],

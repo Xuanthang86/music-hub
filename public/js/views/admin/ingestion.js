@@ -16,7 +16,7 @@ export async function viewIngestion({ body, actionSlot }) {
   const channelName = h("input", { class: "input", required: true, placeholder: "Ví dụ: ZuongZero Entertainment" });
   const channelId = h("input", { class: "input", required: true, placeholder: "UCxxxxxxxxxxxxxxxxxxxxxx", maxLength: 40 });
   const genreSelect = h("select", { class: "select" },
-    ...["Nhạc Việt Nam","Nhạc Tết","Nhạc xuân","Nhạc trẻ","V-Pop","Rap Việt","Bolero","Dân ca","Nhạc cách mạng","Nhạc thiếu nhi","Remix"].map((g) => h("option", { value: g, text: g }))
+    ...["Nhạc tổng hợp","Nhạc Việt Nam","Nhạc Tết","Nhạc xuân","Nhạc trẻ","V-Pop","Rap Việt","Bolero","Dân ca","Nhạc cách mạng","Nhạc thiếu nhi","Remix"].map((g) => h("option", { value: g, text: g }))
   );
   const enabled = h("input", { type: "checkbox" });
   const addForm = h("form", {
@@ -113,6 +113,15 @@ export async function viewIngestion({ body, actionSlot }) {
           h("td", null, h("div", { class: "table-actions" },
             h("button", { class: "btn btn-sm btn-primary", type: "button", onClick: async () => {
               const manualEmbedCheck = item.embed_status !== "verified";
+              if (manualEmbedCheck && !(await confirmDialog("Xác nhận khả năng nhúng & xuất bản", "Mở video nguồn và kiểm tra video cho phép nhúng. Bạn xác nhận đã kiểm tra và muốn xuất bản ngay lên Trang chủ?", "Xuất bản ngay", false))) return;
+              try {
+                await post(`admin/ingestion/candidates/${item.id}`, { action: "import_publish", confirm_embed: manualEmbedCheck });
+                toast("Đã xuất bản bài hát lên Trang chủ", "ok");
+                await reload();
+              } catch (err) { toast(err.message, "error"); }
+            }, text: "Xuất bản ngay" }),
+            h("button", { class: "btn btn-sm", type: "button", onClick: async () => {
+              const manualEmbedCheck = item.embed_status !== "verified";
               if (manualEmbedCheck && !(await confirmDialog("Xác nhận khả năng nhúng", "Mở video nguồn và kiểm tra video cho phép nhúng. Bạn xác nhận đã kiểm tra và video có thể phát bằng trình nhúng chính thức?", "Tôi đã xác minh", false))) return;
               try {
                 await post(`admin/ingestion/candidates/${item.id}`, { action: "import", confirm_embed: manualEmbedCheck });
@@ -147,7 +156,7 @@ export async function viewIngestion({ body, actionSlot }) {
   body.replaceChildren(
     h("div", { class: "surface-card", style: "margin-bottom:16px" },
       h("h2", { style: "font-size:17px;margin-bottom:8px", text: "Cập nhật kho nhạc tự động" }),
-      h("p", { style: "font-size:13px;color:var(--ink-secondary);line-height:1.6", text: "Hệ thống kiểm tra feed công khai của các kênh YouTube đã đăng ký. Khi cấu hình YOUTUBE_API_KEY, hệ thống phân trang để quét kho video công khai cũ và mới, chỉ nhận video được YouTube xác nhận cho phép nhúng; không có khóa API thì chỉ nhận feed gần đây và cần xác minh nhúng thủ công. Video luôn vào hàng chờ, không tự xuất bản. Cron chạy 4 lần/ngày sau khi Worker được triển khai." })
+      h("p", { style: "font-size:13px;color:var(--ink-secondary);line-height:1.6", text: "Hệ thống kiểm tra feed công khai của các kênh YouTube đã đăng ký. Khi cấu hình YOUTUBE_API_KEY, hệ thống phân trang để quét kho video công khai cũ và mới, chỉ nhận video được YouTube xác nhận cho phép nhúng; không có khóa API thì chỉ nhận feed gần đây và cần xác minh nhúng thủ công. Quản trị viên có thể nhấn Xuất bản ngay để đưa bài hát lên Trang chủ hoặc Nhập chờ duyệt để kiểm tra thêm." })
     ),
     addForm,
     h("section", { style: "margin-bottom:24px" }, h("h2", { style: "font-size:17px;margin-bottom:12px", text: "Kênh đang theo dõi" }), feedHost),

@@ -656,7 +656,8 @@ export async function handleAdminRoutes(
       await logAudit(db,me,"ingestion.candidate.reject","catalog_candidate",id,"Từ chối ứng viên: "+candidate.title);
       return json({ok:true,status:"rejected"});
     }
-    if (b.action !== "import") return fail("Thao tác không hợp lệ");
+    const publishNow = b.action === "import_publish";
+    if (b.action !== "import" && !publishNow) return fail("Thao tác không hợp lệ");
     if (candidate.embed_status !== "verified" && b.confirm_embed !== true) {
       return fail("Video chưa được xác minh khả năng nhúng. Hãy mở video và xác nhận video cho phép nhúng trước khi nhập.");
     }
@@ -670,6 +671,9 @@ export async function handleAdminRoutes(
     const artistId = await ensureArtistId(db,candidate.artist || candidate.channel_name);
     const existingSong = await db.prepare("SELECT id FROM songs WHERE youtube_id=?").bind(youtubeId).first<{id:number}>();
     let songId = existingSong?.id ?? 0;
+    const rightsStatus = publishNow ? "verified" : "pending";
+    const aiStatus = publishNow ? "human_verified" : "needs_review";
+    const published = publishNow ? 1 : 0;
     if (!songId) {
       const inserted = await db.prepare(
         `INSERT OR IGNORE INTO songs
@@ -680,22 +684,27 @@ export async function handleAdminRoutes(
       ).bind(
         candidate.title,candidate.artist || candidate.channel_name,
         fold(candidate.title+" "+(candidate.artist || candidate.channel_name)+" "+genre),genre,
-        candidate.source_url,"YouTube Embed — chờ xác minh quyền","https://www.youtube.com/t/terms",
-        "Nguồn phát hiện từ kênh "+candidate.channel_name+"; cần xác minh quyền trước khi xuất bản.",
-        "Ứng viên được phát hiện tự động; trạng thái AI và quyền sử dụng chưa được xác minh.",
-        "yt_"+youtubeId,"yt_"+youtubeId,"video/youtube",0,"pending","needs_review",0,
-        artistId,candidate.source_id,0,"Ứng viên từ feed công khai; chưa xuất bản cho đến khi quản trị viên xác minh quyền.",
+        candidate.source_url,publishNow ? "YouTube Official Embed" : "YouTube Embed — chờ xác minh quyền","https://www.youtube.com/t/terms",
+        "Video được nhúng từ kênh "+candidate.channel_name+". Phát qua trình phát YouTube, không lưu trữ bản ghi trên Music Hub.",
+        publishNow ? "Nguồn video do nghệ sĩ/kênh phát hành đăng tải; không tải xuống hoặc phân phối lại tệp media." : "Ứng viên được phát hiện tự động; trạng thái AI và quyền sử dụng chưa được xác minh.",
+        "yt_"+youtubeId,"yt_"+youtubeId,"video/youtube",0,rightsStatus,aiStatus,published,
+        artistId,candidate.source_id,0,"Video âm nhạc được phát trực tiếp bằng trình phát nhúng YouTube.",
         "",0,"youtube",youtubeId
       ).run();
       const saved = await db.prepare("SELECT id FROM songs WHERE youtube_id=?").bind(youtubeId).first<{id:number}>();
       songId = saved?.id ?? inserted.meta.last_row_id;
+    } else if (publishNow) {
+      await db.prepare("UPDATE songs SET rights_status='verified',ai_status='human_verified',published=1,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+        .bind(me.id,songId).run();
     }
     if (!songId) return fail("Không thể tạo bản ghi bài hát",500);
+    const genreRow = await db.prepare("SELECT id FROM genres WHERE name=?").bind(genre).first<{id:number}>();
+    if (genreRow) await db.prepare("INSERT OR IGNORE INTO song_genres(song_id,genre_id) VALUES(?,?)").bind(songId,genreRow.id).run();
     await db.prepare(
-      "UPDATE catalog_candidates SET status='imported',song_id=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=?"
-    ).bind(songId,id).run();
-    await logAudit(db,me,"ingestion.candidate.import","song",songId,"Nhập ứng viên chờ duyệt: "+candidate.title);
-    return json({ok:true,song_id:songId,status:"pending_review"},201);
+      "UPDATE catalog_candidates SET status='imported',song_id=?,embed_status=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=?"
+    ).bind(songId,publishNow ? "verified" : candidate.embed_status,id).run();
+    await logAudit(db,me,publishNow ? "ingestion.candidate.publish" : "ingestion.candidate.import","song",songId,(publishNow ? "Xuất bản ứng viên: " : "Nhập ứng viên chờ duyệt: ")+candidate.title);
+    return json({ok:true,song_id:songId,status:publishNow ? "published" : "pending_review"},201);
   }
 
   if (sub === "ingestion/run" && method === "POST") {

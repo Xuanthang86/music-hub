@@ -308,7 +308,7 @@ export async function renderArtistDetail(container, app, id) {
         )
       : null;
 
-    container.replaceChildren(head, songSec, albumSec);
+    container.replaceChildren(...[head, songSec, albumSec].filter(Boolean));
   } catch (err) {
     container.replaceChildren(emptyState("Không tìm thấy nghệ sĩ", err.message, h("a", { class: "btn btn-sm", href: "#/artists", text: "Về trang Nghệ sĩ" })));
   }

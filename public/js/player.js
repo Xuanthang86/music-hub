@@ -1,8 +1,9 @@
-import { post } from "./api.js";
+import { get, post } from "./api.js";
 import { artworkUrl, confirmDialog, formatDuration, h, icon, metaTags, safeImg, toast } from "./ui.js";
 
-const MODE_ORDER = ["queue", "all", "one", "single"];
+const MODE_ORDER = ["shuffle_genre", "queue", "all", "one", "single"];
 const MODE_LABEL = {
+  shuffle_genre: "Ngẫu nhiên theo thể loại",
   queue: "Phát hàng đợi",
   all: "Lặp tất cả",
   one: "Lặp một bài",
@@ -17,6 +18,7 @@ function compactSong(s) {
     title: String(s.title || ""),
     artist: String(s.artist || ""),
     genre: String(s.genre || ""),
+    genre_tags: String(s.genre_tags || ""),
     duration: Number(s.duration) || 0,
     source_type: s.source_type === "youtube" ? "youtube" : "audio",
     youtube_id: String(s.youtube_id || ""),
@@ -26,6 +28,28 @@ function compactSong(s) {
     album_cover_key: String(s.album_cover_key || ""),
     album_cover_url: String(s.album_cover_url || ""),
   };
+}
+
+function normText(v) {
+  return String(v || "")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[đĐ]/g, "d")
+    .trim()
+    .toLowerCase();
+}
+
+function songGenreSet(s) {
+  const out = new Set();
+  if (!s) return out;
+  if (s.genre) out.add(normText(s.genre));
+  if (s.genre_tags) {
+    for (const part of String(s.genre_tags).split(/[·,;]/)) {
+      const k = normText(part);
+      if (k) out.add(k);
+    }
+  }
+  return out;
 }
 
 function readSavedQueue() {
@@ -111,10 +135,22 @@ export function createPlayer(app) {
   const savedAt = Number(localStorage.getItem("mh_at") ?? "-1");
   const savedPos = Math.max(0, Number(localStorage.getItem("mh_pos") ?? "0") || 0);
 
+  let initialMode = localStorage.getItem("mh_mode") || "shuffle_genre";
+  if (!localStorage.getItem("mh_mode_v2")) {
+    initialMode = "shuffle_genre";
+    localStorage.setItem("mh_mode", initialMode);
+    localStorage.setItem("mh_mode_v2", "1");
+  }
+  if (!MODE_ORDER.includes(initialMode)) initialMode = "shuffle_genre";
+
   const state = {
     queue: savedQueue,
     at: savedQueue.length && Number.isInteger(savedAt) && savedAt >= 0 && savedAt < savedQueue.length ? savedAt : -1,
-    mode: localStorage.getItem("mh_mode") || "queue",
+    mode: initialMode,
+    backStack: [],
+    recentIds: [],
+    catalogPool: [],
+    catalogPoolAt: 0,
     sleepMode: "",
     sleepTimer: null,
     sleepEndsAt: 0,
@@ -128,6 +164,7 @@ export function createPlayer(app) {
     muted: false,
     ytPlayer: null,
     ytReady: false,
+    ytAttaching: false,
     ytPendingId: "",
     ytPendingStart: 0,
     ytPendingAutoplay: false,
@@ -137,7 +174,9 @@ export function createPlayer(app) {
     listeners: new Set(),
   };
 
-  if (!MODE_ORDER.includes(state.mode)) state.mode = "queue";
+  // Preload YouTube IFrame API immediately so the first tap plays without delay
+  loadYouTubeApi().catch(() => {});
+
   audio.volume = state.volume;
   volEl.value = String(state.volume);
 
@@ -213,9 +252,11 @@ export function createPlayer(app) {
     btnPrev.replaceChildren(icon("prev", true));
     btnNext.replaceChildren(icon("next", true));
     btnShuffle.replaceChildren(icon("shuffle"));
-    btnMode.replaceChildren(icon(state.mode === "one" ? "repeatOne" : "repeat"));
+    btnMode.replaceChildren(
+      icon(state.mode === "one" ? "repeatOne" : state.mode === "shuffle_genre" ? "shuffle" : "repeat")
+    );
     btnMode.title = `Chế độ: ${MODE_LABEL[state.mode]}`;
-    btnMode.classList.toggle("is-active", state.mode === "all" || state.mode === "one");
+    btnMode.classList.toggle("is-active", state.mode === "shuffle_genre" || state.mode === "all" || state.mode === "one");
     btnMute.replaceChildren(icon(state.muted || state.volume === 0 ? "mute" : "volume"));
     btnSleep.replaceChildren(icon("clock"));
     btnSleep.classList.toggle("is-active", Boolean(state.sleepMode));
@@ -251,14 +292,14 @@ export function createPlayer(app) {
     }
     titleEl.textContent = song.title;
     artistEl.textContent = song.artist || "";
-    ytTitleEl.textContent = `${song.title} — ${song.artist}`;
+    ytTitleEl.textContent = song.artist ? `${song.title} — ${song.artist}` : song.title;
     const cover = artworkUrl(song);
     coverWrap.replaceChildren(safeImg(cover, song.title));
     if ("mediaSession" in navigator && typeof MediaMetadata !== "undefined") {
       const absCover = cover.startsWith("http") ? cover : new URL(cover, location.origin).href;
       navigator.mediaSession.metadata = new MediaMetadata({
         title: song.title,
-        artist: song.artist,
+        artist: song.artist || "Music Hub",
         album: song.album_title || "Music Hub",
         artwork: [{ src: absCover, sizes: "512x512" }],
       });
@@ -344,109 +385,185 @@ export function createPlayer(app) {
     if (hideStage) ytStage.hidden = true;
   }
 
-  async function ensureYouTubeAndLoad(videoId, { autoplay = true, startAt = 0 } = {}) {
+  function buildYouTubeEmbedUrl(videoId, startAt = 0, autoplay = true) {
+    const params = new URLSearchParams({
+      enablejsapi: "1",
+      playsinline: "1",
+      rel: "0",
+      modestbranding: "1",
+      controls: "1",
+      autoplay: autoplay ? "1" : "0",
+      start: String(Math.max(0, Math.floor(startAt))),
+      origin: location.origin,
+    });
+    return `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?${params.toString()}`;
+  }
+
+  function attachYtEvents(YT, target, videoId) {
+    state.ytPlayer = new YT.Player(target, {
+      events: {
+        onReady: () => {
+          state.ytReady = true;
+          state.ytAttaching = false;
+          const iframe = state.ytPlayer?.getIframe?.();
+          if (iframe) {
+            iframe.setAttribute("allow", "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen");
+            iframe.setAttribute("allowfullscreen", "");
+          }
+          applyVolumeToYt();
+          const targetId = state.ytPendingId;
+          if (targetId && targetId !== videoId) {
+            if (state.ytPendingAutoplay) {
+              state.ytPlayer.loadVideoById({ videoId: targetId, startSeconds: state.ytPendingStart });
+              state.ytPlayer.playVideo?.();
+            } else {
+              state.ytPlayer.cueVideoById({ videoId: targetId, startSeconds: state.ytPendingStart });
+            }
+          } else if (state.ytPendingAutoplay) {
+            try {
+              state.ytPlayer.playVideo();
+            } catch {
+              // ignore
+            }
+          }
+        },
+        onStateChange: (ev) => {
+          if (!isYouTubeSong()) return;
+          const st = ev.data;
+          if (st === YT.PlayerState.PLAYING) {
+            state.ytPlaying = true;
+            startYtTick();
+            updateIcons();
+            if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
+          } else if (st === YT.PlayerState.PAUSED) {
+            state.ytPlaying = false;
+            stopYtTick();
+            savePlaybackPos(true);
+            updateIcons();
+            if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
+          } else if (st === YT.PlayerState.CUED && state.ytPendingAutoplay) {
+            try {
+              state.ytPlayer.playVideo();
+            } catch {
+              // ignore
+            }
+          } else if (st === YT.PlayerState.ENDED) {
+            state.ytPlaying = false;
+            stopYtTick();
+            handleTrackEnded();
+          }
+        },
+        onError: (ev) => {
+          state.ytPlaying = false;
+          stopYtTick();
+          updateIcons();
+          const code = ev?.data;
+          const msg =
+            code === 101 || code === 150
+              ? "Video này đã tắt chế độ phát nhúng từ chủ sở hữu. Vui lòng chuyển sang bài tiếp theo."
+              : "Không tải được video YouTube này. Bạn có thể chuyển sang bài tiếp theo.";
+          toast(msg, "error");
+        },
+      },
+    });
+  }
+
+  function resetYtPlayer() {
+    stopYtTick();
+    if (state.ytPlayer?.destroy) {
+      try {
+        state.ytPlayer.destroy();
+      } catch {
+        // ignore
+      }
+    }
+    state.ytPlayer = null;
+    state.ytReady = false;
+    state.ytAttaching = false;
+  }
+
+  function ensureYouTubeAndLoad(videoId, { autoplay = true, startAt = 0 } = {}) {
     ytStage.hidden = false;
     state.ytPendingId = videoId;
     state.ytPendingStart = Math.max(0, Math.floor(startAt));
     state.ytPendingAutoplay = autoplay;
 
-    if (state.ytReady && state.ytPlayer) {
+    // Ensure the player stage is visible on first autoplay so mobile browsers never block playback
+    if (autoplay && !state.ytReady && state.ytMinimized) {
+      state.ytMinimized = false;
+      ytStage.classList.remove("is-mini");
+      ytToggleBtn.textContent = "Thu gọn";
+      ytToggleBtn.setAttribute("aria-label", "Thu gọn khung video");
+      ytToggleBtn.title = "Thu gọn khung video";
+    }
+
+    if (state.ytReady && state.ytPlayer?.loadVideoById) {
       applyVolumeToYt();
       try {
         if (autoplay) {
           state.ytPlayer.loadVideoById({ videoId, startSeconds: state.ytPendingStart });
+          state.ytPlayer.playVideo?.();
+          state.ytPlaying = true;
+          updateIcons();
         } else {
           state.ytPlayer.cueVideoById({ videoId, startSeconds: state.ytPendingStart });
         }
+        return;
       } catch {
-        toast("Không thể tải video YouTube này.", "error");
+        // Stale bridge — tear down and mount a clean iframe below
+        resetYtPlayer();
       }
+    } else if (state.ytPlayer || state.ytAttaching) {
+      // Previous iframe had not finished initializing; replace cleanly so Next/Skip always works
+      resetYtPlayer();
+    }
+
+    // Mount a fresh iframe SYNCHRONOUSLY inside the click gesture so playback begins in ONE click
+    const iframe = document.createElement("iframe");
+    iframe.id = "yt-player-iframe";
+    iframe.setAttribute("allow", "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen");
+    iframe.setAttribute("allowfullscreen", "");
+    iframe.setAttribute("title", "Trình phát video YouTube");
+    iframe.style.width = "100%";
+    iframe.style.height = "100%";
+    iframe.style.border = "0";
+    iframe.src = buildYouTubeEmbedUrl(videoId, state.ytPendingStart, autoplay);
+    ytMount.replaceChildren(iframe);
+
+    if (autoplay) {
+      state.ytPlaying = true;
+      updateIcons();
+      if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
+    }
+
+    state.ytAttaching = true;
+
+    if (window.YT?.Player) {
+      attachYtEvents(window.YT, iframe, videoId);
       return;
     }
 
-    try {
-      const YT = await loadYouTubeApi();
-      if (state.ytPlayer) return;
-      state.ytPlayer = new YT.Player("yt-player-mount", {
-        videoId,
-        width: "100%",
-        height: "100%",
-        playerVars: {
-          playsinline: 1,
-          rel: 0,
-          modestbranding: 1,
-          controls: 1,
-          autoplay: autoplay ? 1 : 0,
-          start: state.ytPendingStart,
-          origin: location.origin,
-        },
-        events: {
-          onReady: () => {
-            state.ytReady = true;
-            // Permit the official YouTube iframe to expose browser-native PiP controls
-            // where the browser, OS and embedded video allow it.
-            const iframe = state.ytPlayer?.getIframe?.();
-            if (iframe) {
-              iframe.setAttribute("allow", "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share");
-              iframe.setAttribute("allowfullscreen", "");
-            }
-            applyVolumeToYt();
-            const targetId = state.ytPendingId;
-            if (targetId && targetId !== videoId) {
-              if (state.ytPendingAutoplay) {
-                state.ytPlayer.loadVideoById({ videoId: targetId, startSeconds: state.ytPendingStart });
-              } else {
-                state.ytPlayer.cueVideoById({ videoId: targetId, startSeconds: state.ytPendingStart });
-              }
-            } else if (state.ytPendingAutoplay) {
-              try {
-                state.ytPlayer.playVideo();
-              } catch {
-                // ignore
-              }
-            }
-          },
-          onStateChange: (ev) => {
-            if (!isYouTubeSong()) return;
-            const st = ev.data;
-            if (st === YT.PlayerState.PLAYING) {
-              state.ytPlaying = true;
-              startYtTick();
-              updateIcons();
-              if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
-            } else if (st === YT.PlayerState.PAUSED) {
-              state.ytPlaying = false;
-              stopYtTick();
-              savePlaybackPos(true);
-              updateIcons();
-              if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
-            } else if (st === YT.PlayerState.ENDED) {
-              state.ytPlaying = false;
-              stopYtTick();
-              handleTrackEnded();
-            }
-          },
-          onError: (ev) => {
-            state.ytPlaying = false;
-            stopYtTick();
-            updateIcons();
-            const code = ev?.data;
-            const msg =
-              code === 101 || code === 150
-                ? "Video này đã tắt chế độ phát nhúng từ chủ sở hữu. Vui lòng chuyển sang bài tiếp theo."
-                : "Không tải được video YouTube này. Bạn có thể chuyển sang bài tiếp theo.";
-            toast(msg, "error");
-          },
-        },
+    loadYouTubeApi()
+      .then((YT) => {
+        if (state.ytPlayer || document.getElementById("yt-player-iframe") !== iframe) return;
+        attachYtEvents(YT, iframe, videoId);
+      })
+      .catch(() => {
+        state.ytAttaching = false;
+        toast("Không tải được trình phát YouTube. Vui lòng kiểm tra kết nối mạng.", "error");
       });
-    } catch {
-      toast("Không tải được trình phát YouTube. Vui lòng kiểm tra kết nối mạng.", "error");
-    }
   }
 
-  function playAt(index, { autoplay = true, startAt = 0 } = {}) {
+  function playAt(index, { autoplay = true, startAt = 0, pushHistory = true } = {}) {
     const song = state.queue[index];
     if (!song) return;
+    const prevSong = currentSong();
+    if (pushHistory && prevSong && prevSong.id !== song.id) {
+      state.backStack.push(prevSong.id);
+      if (state.backStack.length > 50) state.backStack.shift();
+    }
+    state.recentIds = [song.id, ...state.recentIds.filter((id) => id !== song.id)].slice(0, 12);
+
     state.at = index;
     state.heard = 0;
     state.lastTime = 0;
@@ -520,13 +637,138 @@ export function createPlayer(app) {
     }
   }
 
-  function step(delta) {
-    if (!state.queue.length) return;
+  async function ensureCatalogPool() {
+    const now = Date.now();
+    if (state.catalogPool.length && now - state.catalogPoolAt < 10 * 60 * 1000) {
+      return state.catalogPool;
+    }
+    try {
+      const res = await get("songs?limit=100");
+      if (Array.isArray(res?.items) && res.items.length) {
+        state.catalogPool = res.items.map(compactSong).filter(Boolean);
+        state.catalogPoolAt = now;
+      }
+    } catch {
+      // keep existing pool
+    }
+    return state.catalogPool;
+  }
+
+  // Preload catalog pool in the background so genre-matched random Next works instantly on first tap
+  ensureCatalogPool().catch(() => {});
+
+  function pickRandomFrom(list) {
+    if (!list.length) return null;
+    const fresh = list.filter((s) => !state.recentIds.includes(s.id));
+    const pool = fresh.length ? fresh : list;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  function findSameGenreCandidate(cur, candidates) {
+    if (!cur || !candidates.length) return null;
+    const curPrimary = normText(cur.genre);
+    const curTags = songGenreSet(cur);
+    const others = candidates.filter((s) => s && s.id !== cur.id);
+    if (!others.length) return null;
+
+    if (curPrimary) {
+      const exactPrimary = others.filter((s) => normText(s.genre) === curPrimary);
+      if (exactPrimary.length) return pickRandomFrom(exactPrimary);
+    }
+    if (curTags.size) {
+      const overlap = others.filter((s) => {
+        const sTags = songGenreSet(s);
+        for (const t of curTags) {
+          if (sTags.has(t)) return true;
+        }
+        return false;
+      });
+      if (overlap.length) return pickRandomFrom(overlap);
+    }
+    return null;
+  }
+
+  function playSongItem(picked) {
+    if (!picked) return false;
+    const existingIdx = state.queue.findIndex((s) => s.id === picked.id);
+    if (existingIdx >= 0) {
+      playAt(existingIdx);
+      return true;
+    }
+    const insertAt = Math.max(0, state.at + 1);
+    state.queue.splice(insertAt, 0, picked);
+    playAt(insertAt);
+    return true;
+  }
+
+  function stepNextByGenre() {
+    const cur = currentSong();
+    // Combine current queue + cached full catalog (deduped by id) so random pick always finds same-genre songs
+    const combinedMap = new Map();
+    for (const s of state.queue) combinedMap.set(s.id, s);
+    for (const s of state.catalogPool) {
+      if (!combinedMap.has(s.id)) combinedMap.set(s.id, s);
+    }
+    const combined = [...combinedMap.values()];
+
+    let picked = findSameGenreCandidate(cur, combined);
+    if (picked) {
+      playSongItem(picked);
+      return;
+    }
+
+    // If catalog pool isn't loaded yet, fetch it synchronously after click (fallback still plays random track)
+    if (!state.catalogPool.length) {
+      ensureCatalogPool().then((pool) => {
+        const nextPick =
+          findSameGenreCandidate(cur, pool) ||
+          pickRandomFrom(pool.filter((s) => !cur || s.id !== cur.id));
+        if (nextPick) playSongItem(nextPick);
+        else toast("Chưa có bài hát khác để chuyển tiếp.");
+      });
+      return;
+    }
+
+    // Genuine single-song genre fallback: pick any other random song from catalog
+    picked = pickRandomFrom(combined.filter((s) => !cur || s.id !== cur.id));
+    if (picked) {
+      playSongItem(picked);
+      return;
+    }
+    toast("Chưa có bài hát khác để chuyển tiếp.");
+  }
+
+  function step(delta, { manual = false } = {}) {
+    if (!state.queue.length && !state.catalogPool.length) return;
+
+    if (delta < 0) {
+      while (state.backStack.length) {
+        const prevId = state.backStack.pop();
+        const prevIdx = state.queue.findIndex((s) => s.id === prevId);
+        if (prevIdx >= 0 && prevIdx !== state.at) {
+          playAt(prevIdx, { pushHistory: false });
+          return;
+        }
+      }
+      if (state.queue.length > 1) {
+        const prev = (state.at - 1 + state.queue.length) % state.queue.length;
+        playAt(prev, { pushHistory: false });
+      }
+      return;
+    }
+
+    // Random next matching current video's genre
+    if (state.mode === "shuffle_genre" || (manual && state.at >= state.queue.length - 1)) {
+      stepNextByGenre();
+      return;
+    }
+
     let next = state.at + delta;
-    if (state.mode === "all") {
+    if (state.mode === "all" && state.queue.length) {
       next = (next + state.queue.length) % state.queue.length;
     }
     if (next >= 0 && next < state.queue.length) playAt(next);
+    else if (manual) stepNextByGenre();
   }
 
   function addNext(song) {
@@ -904,9 +1146,15 @@ export function createPlayer(app) {
   });
 
   btnPlay.onclick = togglePlay;
-  btnPrev.onclick = () => step(-1);
-  btnNext.onclick = () => step(1);
-  btnShuffle.onclick = shuffleQueue;
+  btnPrev.onclick = () => step(-1, { manual: true });
+  btnNext.onclick = () => step(1, { manual: true });
+  btnShuffle.onclick = () => {
+    state.mode = "shuffle_genre";
+    localStorage.setItem("mh_mode", state.mode);
+    localStorage.setItem("mh_mode_v2", "1");
+    updateIcons();
+    toast("Chế độ: Ngẫu nhiên theo thể loại đang phát", "ok");
+  };
   btnMode.onclick = () => {
     const idx = MODE_ORDER.indexOf(state.mode);
     state.mode = MODE_ORDER[(idx + 1) % MODE_ORDER.length];
@@ -934,8 +1182,8 @@ export function createPlayer(app) {
         updateIcons();
         if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
       }],
-      ["previoustrack", () => step(-1)],
-      ["nexttrack", () => step(1)],
+      ["previoustrack", () => step(-1, { manual: true })],
+      ["nexttrack", () => step(1, { manual: true })],
       [
         "seekto",
         (details) => {

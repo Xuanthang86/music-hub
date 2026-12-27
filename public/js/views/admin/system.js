@@ -127,7 +127,6 @@ export async function viewAudit({ body, actionSlot }) {
     h("option", { value: "album", text: "Album" }),
     h("option", { value: "genre", text: "Thể loại" }),
     h("option", { value: "source", text: "Nguồn nhạc" }),
-    h("option", { value: "report", text: "Báo cáo bản quyền" }),
     h("option", { value: "user", text: "Người dùng" }),
     h("option", { value: "settings", text: "Cấu hình" })
   );

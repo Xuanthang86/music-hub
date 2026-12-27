@@ -1,5 +1,5 @@
 import { get } from "../../api.js";
-import { formatBytes, formatDate, h, statusLabelReport } from "../../ui.js";
+import { formatBytes, formatDate, h } from "../../ui.js";
 import { kpiCard } from "./shared.js";
 
 export async function viewDashboard({ body, actionSlot }) {
@@ -16,9 +16,9 @@ export async function viewDashboard({ body, actionSlot }) {
     "div",
     { class: "kpi-grid" },
     kpiCard("Bài hát công khai", `${c.published_songs || 0} / ${c.total_songs || 0}`, `${c.pending_songs || 0} bài đang chờ duyệt`),
-    kpiCard("Báo cáo bản quyền mở", String(c.open_reports || 0), `${c.ai_flagged_songs || 0} bài có cảnh báo AI`),
+    kpiCard("Tổng lượt nghe", String(c.total_plays || 0), `${c.ai_flagged_songs || 0} bài có cảnh báo AI`),
     kpiCard("Danh mục mở rộng", String((c.artists || 0) + (c.albums || 0)), `${c.artists || 0} nghệ sĩ · ${c.albums || 0} album · ${c.genres || 0} thể loại`),
-    kpiCard("Người dùng & lượt nghe", String(c.users || 0), `${c.admins || 0} quản trị viên · ${c.total_plays || 0} lượt nghe`)
+    kpiCard("Người dùng", String(c.users || 0), `${c.admins || 0} quản trị viên`)
   );
 
   const storageCard = h(
@@ -75,26 +75,6 @@ export async function viewDashboard({ body, actionSlot }) {
       : h("p", { style: "font-size:13px;color:var(--ink-muted)", text: "Chưa có bài hát nào." })
   );
 
-  const reportCard = h(
-    "div",
-    { class: "surface-card" },
-    h("h2", { style: "font-size:16px;margin-bottom:12px", text: "Báo cáo bản quyền cần xử lý" }),
-    (data.open_reports || []).length
-      ? h(
-          "div",
-          { class: "log-list" },
-          ...data.open_reports.map((r) =>
-            h(
-              "div",
-              { class: "log-item" },
-              h("div", { class: "log-summary", text: `${r.reason}${r.song_title ? ` (${r.song_title})` : ""}` }),
-              h("div", { class: "log-meta", text: `${statusLabelReport(r.status).text} · ${formatDate(r.created_at)}` })
-            )
-          )
-        )
-      : h("p", { style: "font-size:13px;color:var(--ink-muted)", text: "Không có báo cáo bản quyền nào đang mở." })
-  );
-
   const auditCard = h(
     "div",
     { class: "surface-card" },
@@ -119,6 +99,6 @@ export async function viewDashboard({ body, actionSlot }) {
     kpis,
     storageCard,
     h("div", { class: "dashboard-split" }, genreCard, recentCard),
-    h("div", { class: "dashboard-split" }, reportCard, auditCard)
+    auditCard
   );
 }

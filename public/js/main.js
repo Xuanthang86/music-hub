@@ -8,8 +8,8 @@ import {
   hasUnsavedChanges,
   icon,
   openInstallModal,
-  openReportModal,
 } from "./ui.js";
+import { closeSearchOverlay, openSearchOverlay } from "./search.js";
 import { renderAdmin } from "./views/admin.js";
 import { renderHome } from "./views/home.js";
 import {
@@ -39,6 +39,8 @@ const mobileBackdrop = document.getElementById("mobile-drawer-backdrop");
 const mobileClose = document.getElementById("mobile-drawer-close");
 const mobileNavList = document.getElementById("mobile-nav-list");
 const installBtn = document.getElementById("install-pwa-btn");
+const headerSearchBtn = document.getElementById("header-search-btn");
+const headerChipsEl = document.getElementById("header-chips");
 
 const app = {
   me: null,
@@ -62,7 +64,8 @@ const app = {
       const cfg = await get("config");
       app.config = { ...app.config, ...cfg };
       document.title = app.config.site_name;
-      document.getElementById("brand-link").textContent = app.config.site_name;
+      const brandTextEl = document.getElementById("brand-text");
+      if (brandTextEl) brandTextEl.textContent = app.config.site_name;
       document.getElementById("footer-brand-name").textContent = app.config.site_name;
       document.getElementById("footer-copy-name").textContent = app.config.site_name;
       document.getElementById("footer-text").textContent = app.config.footer_text;
@@ -125,10 +128,15 @@ app.player.subscribe(() => {
   });
 });
 
-function setActiveNav(key) {
+function setActiveNav(key, chipKey = "") {
   document.querySelectorAll(".primary-nav a[data-nav]").forEach((a) => {
     a.classList.toggle("active", a.dataset.nav === key);
   });
+  if (headerChipsEl) {
+    headerChipsEl.querySelectorAll(".header-chip[data-chip]").forEach((a) => {
+      a.classList.toggle("is-active", a.dataset.chip === chipKey);
+    });
+  }
 }
 
 function closeDrawer() {
@@ -171,15 +179,22 @@ function openDrawer() {
 
 mobileBtn.replaceChildren(icon("menu"));
 mobileClose.replaceChildren(icon("close"));
+if (headerSearchBtn) {
+  headerSearchBtn.replaceChildren(icon("search"));
+  headerSearchBtn.onclick = () => openSearchOverlay(app);
+}
+headerChipsEl?.querySelector('[data-chip="home"]')?.addEventListener("click", (e) => {
+  if (location.pathname === "/" && !location.search) {
+    e.preventDefault();
+    renderHome(mainEl, app);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+});
 mobileBtn.onclick = openDrawer;
 mobileClose.onclick = closeDrawer;
 mobileBackdrop.onclick = closeDrawer;
 
 document.getElementById("footer-year").textContent = String(new Date().getFullYear());
-document.querySelector('[data-action="open-report"]')?.addEventListener("click", (e) => {
-  e.preventDefault();
-  openReportModal(null, app);
-});
 
 // PWA install prompt & App Store / CH Play install dialog
 let deferredPrompt = null;
@@ -207,51 +222,57 @@ async function route() {
   const isAdmin = parts[0] === "admin";
   mainEl.classList.toggle("is-admin", isAdmin);
   footerEl.classList.toggle("is-hidden", isAdmin);
+  headerChipsEl?.classList.toggle("is-hidden", isAdmin);
+  closeSearchOverlay();
 
   if (parts.length === 0) {
-    setActiveNav("home");
+    setActiveNav("home", "home");
     await renderHome(mainEl, app);
   } else if (parts[0] === "explore" || parts[0] === "songs") {
-    setActiveNav("explore");
+    const g = queryParams.get("genre") || "";
+    const s = queryParams.get("sort") || "";
+    const chip =
+      g === "Nhạc tổng hợp" ? "compilations" : g === "Nhạc Tết" ? "tet" : s === "newest" ? "newest" : "music";
+    setActiveNav("explore", chip);
     await renderExplore(mainEl, app, queryParams);
   } else if (parts[0] === "artists" && parts[1]) {
-    setActiveNav("artists");
+    setActiveNav("artists", "music");
     await renderArtistDetail(mainEl, app, parts[1]);
   } else if (parts[0] === "artists") {
-    setActiveNav("artists");
+    setActiveNav("artists", "music");
     await renderArtists(mainEl, app);
   } else if (parts[0] === "albums" && parts[1]) {
-    setActiveNav("albums");
+    setActiveNav("albums", "music");
     await renderAlbumDetail(mainEl, app, parts[1]);
   } else if (parts[0] === "albums") {
-    setActiveNav("albums");
+    setActiveNav("albums", "music");
     await renderAlbums(mainEl, app);
   } else if (parts[0] === "genres") {
-    setActiveNav("explore");
+    setActiveNav("explore", "genres");
     await renderGenres(mainEl);
   } else if (parts[0] === "library" || (parts[0] === "playlists" && !parts[1])) {
-    setActiveNav("library");
+    setActiveNav("library", "playlists");
     await renderPlaylists(mainEl, app);
   } else if (parts[0] === "playlists" && parts[1]) {
-    setActiveNav("library");
+    setActiveNav("library", "playlists");
     await renderPlaylistDetail(mainEl, app, parts[1]);
   } else if (parts[0] === "favorites") {
-    setActiveNav("library");
+    setActiveNav("library", "favorites");
     await renderFavorites(mainEl, app);
   } else if (parts[0] === "history") {
-    setActiveNav("library");
+    setActiveNav("library", "history");
     await renderHistory(mainEl, app);
   } else if (parts[0] === "queue") {
-    setActiveNav("library");
+    setActiveNav("library", "playlists");
     renderQueuePage(mainEl, app);
   } else if (parts[0] === "account") {
-    setActiveNav("");
+    setActiveNav("", "");
     await renderAccount(mainEl, app);
   } else if (parts[0] === "admin") {
-    setActiveNav("");
+    setActiveNav("", "");
     await renderAdmin(mainEl, app, parts[1] || "dashboard");
   } else {
-    setActiveNav("home");
+    setActiveNav("home", "home");
     await renderHome(mainEl, app);
   }
 }

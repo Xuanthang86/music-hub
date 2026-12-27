@@ -1,14 +1,12 @@
-import { get, patch, post } from "../../api.js";
+import { get, post } from "../../api.js";
 import {
   closeModal,
   emptyState,
-  formatDate,
   h,
   openModal,
   requestCloseModal,
   safeUrl,
   statusLabelAI,
-  statusLabelReport,
   statusLabelRights,
   toast,
 } from "../../ui.js";
@@ -97,7 +95,6 @@ export function openReviewModal(song, onDone) {
 }
 
 export async function viewModeration({ body, actionSlot, app }) {
-  let tab = "queue";
   actionSlot.replaceChildren();
   const host = h("div");
 
@@ -144,98 +141,6 @@ export async function viewModeration({ body, actionSlot, app }) {
     );
   };
 
-  const drawReports = async () => {
-    const data = await get("admin/reports");
-    const items = data.items || [];
-    if (!items.length) {
-      host.replaceChildren(emptyState("Chưa có báo cáo bản quyền nào", "Khi người nghe gửi báo cáo bản quyền, danh sách sẽ hiển thị tại đây để bạn xử lý."));
-      return;
-    }
-    host.replaceChildren(
-      h(
-        "div",
-        { class: "table-wrap" },
-        h(
-          "table",
-          { class: "data-table" },
-          h("thead", null, h("tr", null, h("th", { text: "Nội dung báo cáo" }), h("th", { text: "Người gửi" }), h("th", { text: "Trạng thái" }), h("th", { style: "text-align:right", text: "Xử lý" }))),
-          h(
-            "tbody",
-            null,
-            ...items.map((r) =>
-              h(
-                "tr",
-                null,
-                h("td", null, h("div", { class: "table-primary", text: r.reason }), h("div", { class: "table-sub", text: `${r.song_title ? `Bài: ${r.song_title} · ` : ""}${r.details.slice(0, 120)}` })),
-                h("td", { text: r.reporter_email || "Ẩn danh" }),
-                h("td", null, statusSpan(statusLabelReport(r.status)), h("div", { class: "table-sub", text: formatDate(r.created_at) })),
-                h(
-                  "td",
-                  null,
-                  h(
-                    "div",
-                    { class: "table-actions" },
-                    h("button", {
-                      class: "btn btn-sm btn-primary",
-                      type: "button",
-                      onClick: () => {
-                        const stSel = h(
-                          "select",
-                          { class: "select" },
-                          h("option", { value: "open", selected: r.status === "open", text: "Mới tiếp nhận" }),
-                          h("option", { value: "reviewing", selected: r.status === "reviewing", text: "Đang xem xét" }),
-                          h("option", { value: "resolved", selected: r.status === "resolved", text: "Đã xử lý" }),
-                          h("option", { value: "dismissed", selected: r.status === "dismissed", text: "Bác bỏ / đóng" })
-                        );
-                        const notesIn = h("textarea", { class: "textarea", placeholder: "Ghi chú kết luận xử lý..." }, r.resolution_notes || "");
-                        const unpub = h("input", { type: "checkbox" });
-                        const ev = safeUrl(r.evidence_url);
-                        openModal(
-                          `Xử lý báo cáo #${r.id}`,
-                          h(
-                            "form",
-                            {
-                              style: "display:flex;flex-direction:column;gap:14px",
-                              onSubmit: async (e) => {
-                                e.preventDefault();
-                                try {
-                                  await patch(`admin/reports/${r.id}`, {
-                                    status: stSel.value,
-                                    resolution_notes: notesIn.value.trim(),
-                                    unpublish_song: unpub.checked,
-                                  });
-                                  closeModal();
-                                  toast("Đã cập nhật báo cáo bản quyền", "ok");
-                                  drawReports();
-                                } catch (err) {
-                                  toast(err.message, "error");
-                                }
-                              },
-                            },
-                            h("p", { style: "font-size:14px;color:var(--ink-secondary);line-height:1.6", text: r.details }),
-                            ev ? h("a", { href: ev, target: "_blank", rel: "noopener noreferrer", text: "Xem liên kết bằng chứng" }) : null,
-                            h("div", { class: "field" }, h("label", { text: "Trạng thái xử lý" }), stSel),
-                            h("div", { class: "field" }, h("label", { text: "Ghi chú kết luận" }), notesIn),
-                            r.song_id ? h("label", { class: "check-row" }, unpub, "Gỡ tạm bài hát này khỏi công khai") : null,
-                            h("div", { class: "form-actions" }, h("button", { class: "btn", type: "button", onClick: requestCloseModal, text: "Hủy" }), h("button", { class: "btn btn-primary", type: "submit", text: "Lưu xử lý" }))
-                          )
-                        );
-                      },
-                      text: "Xem & xử lý",
-                    })
-                  )
-                )
-              )
-            )
-          )
-        )
-      )
-    );
-  };
-
-  const t1 = h("button", { class: "tab-btn active", type: "button", text: "Hàng đợi chờ duyệt", onClick: () => { tab = "queue"; t1.classList.add("active"); t2.classList.remove("active"); drawQueue(); } });
-  const t2 = h("button", { class: "tab-btn", type: "button", text: "Báo cáo bản quyền", onClick: () => { tab = "reports"; t2.classList.add("active"); t1.classList.remove("active"); drawReports(); } });
-
-  body.replaceChildren(h("div", { class: "tabs" }, t1, t2), host);
-  await (tab === "queue" ? drawQueue() : drawReports());
+  body.replaceChildren(host);
+  await drawQueue();
 }

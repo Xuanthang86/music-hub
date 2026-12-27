@@ -189,6 +189,7 @@ const env: Env = {
   R2: createR2Adapter(),
   ADMIN_SETUP_CODE: process.env.ADMIN_SETUP_CODE,
   GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
+  YOUTUBE_API_KEY: process.env.YOUTUBE_API_KEY,
 };
 
 const MIME_TYPES: Record<string, string> = {

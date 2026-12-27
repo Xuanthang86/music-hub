@@ -15,11 +15,14 @@
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://www.youtube.com">
+  <link rel="preconnect" href="https://i.ytimg.com">
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/tokens.css">
   <link rel="stylesheet" href="/css/layout.css">
   <link rel="stylesheet" href="/css/components.css">
   <link rel="stylesheet" href="/css/admin.css">
+  <script src="https://www.youtube.com/iframe_api" async></script>
 </head>
 <body>
   <a class="skip-link" href="#app-main">Chuyển đến nội dung chính</a>
@@ -28,7 +31,15 @@
 
   <header class="site-header" id="site-header">
     <div class="header-inner">
-      <a class="brand" href="#/" id="brand-link">Music Hub</a>
+      <a class="brand" href="#/" id="brand-link">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 18" width="24" height="18" fill="none">
+            <rect width="24" height="18" rx="5" fill="#ff0033"/>
+            <path d="M9.8 5.2L16 9l-6.2 3.8V5.2z" fill="#fff"/>
+          </svg>
+        </span>
+        <span id="brand-text">Music Hub</span>
+      </a>
 
       <nav class="primary-nav" aria-label="Điều hướng chính">
         <a href="#/" data-nav="home">Trang chủ</a>
@@ -39,11 +50,26 @@
       </nav>
 
       <div class="header-actions">
+        <button class="icon-btn header-icon-btn" id="header-search-btn" type="button" aria-label="Tìm kiếm" title="Tìm kiếm"></button>
         <a class="btn btn-header btn-sm" href="#/account" id="header-account-btn">Tài khoản</a>
-        <button class="icon-btn mobile-menu-btn" id="mobile-menu-btn" type="button" aria-label="Mở menu điều hướng" aria-expanded="false" aria-controls="mobile-drawer"></button>
+        <button class="icon-btn header-icon-btn mobile-menu-btn" id="mobile-menu-btn" type="button" aria-label="Mở menu điều hướng" aria-expanded="false" aria-controls="mobile-drawer"></button>
       </div>
     </div>
   </header>
+
+  <nav class="header-chips" id="header-chips" aria-label="Điều hướng nhanh">
+    <a class="header-chip is-active" href="#/" data-chip="home">Trang chủ</a>
+    <a class="header-chip" href="#/explore" data-chip="music">Âm nhạc</a>
+    <a class="header-chip" href="#/explore?genre=Nh%E1%BA%A1c%20t%E1%BB%95ng%20h%E1%BB%A3p" data-chip="compilations">Tổng hợp</a>
+    <a class="header-chip" href="#/explore?genre=Nh%E1%BA%A1c%20T%E1%BA%BFt" data-chip="tet">Nhạc Tết</a>
+    <a class="header-chip" href="#/explore?sort=newest" data-chip="newest">Mới nhất</a>
+    <a class="header-chip" href="#/genres" data-chip="genres">Thể loại</a>
+    <a class="header-chip" href="#/playlists" data-chip="playlists">Playlist</a>
+    <a class="header-chip" href="#/favorites" data-chip="favorites">Yêu thích</a>
+    <a class="header-chip" href="#/history" data-chip="history">Đã nghe</a>
+  </nav>
+
+  <div id="search-overlay" class="search-overlay" hidden role="dialog" aria-modal="true" aria-label="Tìm kiếm trên Music Hub"></div>
 
   <div id="mobile-drawer-backdrop" class="drawer-backdrop" hidden></div>
   <aside id="mobile-drawer" class="mobile-drawer" aria-label="Menu điều hướng di động" hidden>
@@ -80,7 +106,6 @@
         <div class="footer-col footer-col-wide">
           <h3 class="footer-heading">Tài khoản & Ứng dụng</h3>
           <a href="#/account">Tài khoản</a>
-          <a href="#/explore" data-action="open-report">Báo cáo nội dung</a>
           <button type="button" class="footer-link-btn" id="install-pwa-btn">Cài đặt ứng dụng</button>
           <span class="footer-contact" id="footer-contact" hidden></span>
         </div>
@@ -92,7 +117,7 @@
   </footer>
 
   <div class="player-dock" id="player-dock" role="region" aria-label="Trình phát nhạc">
-    <audio id="audio-el" preload="none"></audio>
+    <audio id="audio-el" preload="auto" playsinline webkit-playsinline></audio>
     <div class="player-progress-track" id="player-seek-wrap">
       <input type="range" id="player-seek" class="player-seek" min="0" max="100" value="0" step="0.1" aria-label="Tua thời gian phát">
     </div>

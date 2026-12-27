@@ -30,6 +30,10 @@ const ICON_PATHS = {
   flag: ['M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z', 'M4 22v-7'],
   eye: ['M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'],
   eyeOff: ['M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94', 'M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19', 'M14.12 14.12a3 3 0 1 1-4.24-4.24', 'M1 1l22 22'],
+  arrowLeft: ['M15 18l-6-6 6-6'],
+  arrowUpLeft: ['M17 17L7 7', 'M7 17V7h10'],
+  mic: ['M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z', 'M19 10v2a7 7 0 0 1-14 0v-2', 'M12 19v4', 'M8 23h8'],
+  refresh: ['M23 4v6h-6', 'M1 20v-6h6', 'M3.51 9a9 9 0 0 1 14.85-3.36L23 10', 'M1 14l4.64 4.36A9 9 0 0 0 20.49 15'],
 };
 
 export function googleLogo() {
@@ -485,12 +489,6 @@ export function statusLabelAI(code) {
   return { text: "Chưa kiểm tra AI", cls: "status-muted" };
 }
 
-export function statusLabelReport(code) {
-  if (code === "resolved") return { text: "Đã xử lý", cls: "status-ok" };
-  if (code === "dismissed") return { text: "Đã đóng", cls: "status-muted" };
-  if (code === "reviewing") return { text: "Đang xem xét", cls: "status-warn" };
-  return { text: "Mới tiếp nhận", cls: "status-danger" };
-}
 
 export function openAddToPlaylistModal(song, app) {
   if (!app.me) {
@@ -556,78 +554,6 @@ export function openAddToPlaylistModal(song, app) {
     .catch((err) => toast(err.message, "error"));
 }
 
-export function openReportModal(song = null, app = null) {
-  const emailInput = h("input", {
-    class: "input",
-    type: "email",
-    name: "reporter_email",
-    placeholder: "email@domain.com",
-    value: app?.me?.email || "",
-  });
-  const reasonSelect = h(
-    "select",
-    { class: "select", name: "reason", required: true },
-    h("option", { value: "Vi phạm bản quyền / chưa có giấy phép", text: "Vi phạm bản quyền / chưa có giấy phép" }),
-    h("option", { value: "Ghi công tác giả sai hoặc thiếu", text: "Ghi công tác giả sai hoặc thiếu" }),
-    h("option", { value: "Nội dung nghi ngờ tạo bằng AI chưa khai báo", text: "Nội dung nghi ngờ tạo bằng AI chưa khai báo" }),
-    h("option", { value: "Liên kết nguồn hoặc giấy phép hỏng", text: "Liên kết nguồn hoặc giấy phép hỏng" }),
-    h("option", { value: "Khác", text: "Lý do khác" })
-  );
-  const detailsInput = h("textarea", {
-    class: "textarea",
-    name: "details",
-    required: true,
-    minlength: "10",
-    placeholder: "Mô tả cụ thể vấn đề bản quyền hoặc thông tin cần kiểm chứng...",
-  });
-  const evidenceInput = h("input", {
-    class: "input",
-    type: "url",
-    name: "evidence_url",
-    placeholder: "https://... (liên kết bằng chứng nếu có)",
-  });
-  const submitBtn = h("button", { class: "btn btn-primary", type: "submit", text: "Gửi báo cáo" });
-
-  const formEl = h(
-    "form",
-    {
-      class: "form-grid",
-      onSubmit: async (e) => {
-        e.preventDefault();
-        submitBtn.disabled = true;
-        try {
-          await post("reports", {
-            song_id: song?.id ?? null,
-            reporter_email: emailInput.value.trim(),
-            reason: reasonSelect.value,
-            details: detailsInput.value.trim(),
-            evidence_url: evidenceInput.value.trim(),
-          });
-          toast("Đã gửi báo cáo bản quyền. Quản trị viên sẽ kiểm tra sớm.", "ok");
-          closeModal();
-        } catch (err) {
-          toast(err.message, "error");
-        } finally {
-          submitBtn.disabled = false;
-        }
-      },
-    },
-    song
-      ? h("div", { class: "full", style: "font-size:14px;color:var(--ink-secondary)", text: `Bài hát: ${song.title} — ${song.artist}` })
-      : null,
-    h("div", { class: "field full" }, reqLabel("Lý do báo cáo"), reasonSelect),
-    h("div", { class: "field full" }, h("label", { text: "Email liên hệ (tùy chọn)" }), emailInput),
-    h("div", { class: "field full" }, reqLabel("Mô tả chi tiết"), detailsInput),
-    h("div", { class: "field full" }, h("label", { text: "Liên kết bằng chứng (https://)" }), evidenceInput),
-    h(
-      "div",
-      { class: "form-actions full" },
-      h("button", { class: "btn", type: "button", onClick: requestCloseModal, text: "Hủy" }),
-      submitBtn
-    )
-  );
-  openModal("Báo cáo nội dung", formEl);
-}
 
 export function openInstallModal(app, getDeferredPrompt, clearDeferredPrompt) {
   const ua = navigator.userAgent || "";
@@ -646,7 +572,7 @@ export function openInstallModal(app, getDeferredPrompt, clearDeferredPrompt) {
       "div",
       null,
       h("h3", { style: "font-size:18px;margin-bottom:2px", text: app.config.site_name || "Music Hub" }),
-      h("p", { style: "font-size:13px;color:var(--ink-muted);text-align:left", text: "Cài đặt ứng dụng để nghe nhạc nhanh hơn trên điện thoại và máy tính." })
+      h("p", { style: "font-size:13px;color:var(--ink-muted)", text: "Cài đặt ứng dụng để nghe nhạc nhanh hơn trên điện thoại và máy tính." })
     )
   );
 

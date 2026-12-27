@@ -625,51 +625,53 @@ export async function renderAccount(container, app) {
     : null;
 
   container.replaceChildren(
-    h(
-      "div",
-      { class: "page-head" },
+    ...[
       h(
         "div",
-        null,
-        h("h1", { class: "page-title", text: me.display_name || me.email }),
-        h("p", { class: "page-subtitle", text: `${me.email} · ${me.role === "admin" ? "Quản trị viên" : "Thành viên"}` })
+        { class: "page-head" },
+        h(
+          "div",
+          null,
+          h("h1", { class: "page-title", text: me.display_name || me.email }),
+          h("p", { class: "page-subtitle", text: `${me.email} · ${me.role === "admin" ? "Quản trị viên" : "Thành viên"}` })
+        ),
+        h(
+          "div",
+          { style: "display:flex;gap:8px;flex-wrap:wrap" },
+          me.role === "admin" ? h("a", { class: "btn btn-primary btn-sm", href: "#/admin", text: "Vào trang Quản trị" }) : null,
+          h("button", {
+            class: "btn btn-sm btn-danger",
+            type: "button",
+            onClick: async () => {
+              try {
+                await post("logout");
+                app.me = null;
+                app.favoriteIds.clear();
+                app.updateHeaderAccount();
+                toast("Đã đăng xuất");
+                renderAccount(container, app);
+              } catch (err) {
+                toast(err.message, "error");
+              }
+            },
+            text: "Đăng xuất",
+          })
+        )
+      ),
+      h(
+        "section",
+        { class: "summary-strip", style: "margin-bottom:24px;grid-template-columns:repeat(3,minmax(0,1fr))" },
+        h("div", { class: "summary-cell" }, h("span", { class: "summary-value", text: String(me.stats?.playlists ?? 0) }), h("span", { class: "summary-label", text: "Playlist đã tạo" })),
+        h("div", { class: "summary-cell" }, h("span", { class: "summary-value", text: String(me.stats?.favorites ?? 0) }), h("span", { class: "summary-label", text: "Bài hát yêu thích" })),
+        h("div", { class: "summary-cell" }, h("span", { class: "summary-value", text: String(me.stats?.history ?? 0) }), h("span", { class: "summary-label", text: "Bài đã nghe" }))
       ),
       h(
         "div",
-        { style: "display:flex;gap:8px;flex-wrap:wrap" },
-        me.role === "admin" ? h("a", { class: "btn btn-primary btn-sm", href: "#/admin", text: "Vào trang Quản trị" }) : null,
-        h("button", {
-          class: "btn btn-sm btn-danger",
-          type: "button",
-          onClick: async () => {
-            try {
-              await post("logout");
-              app.me = null;
-              app.favoriteIds.clear();
-              app.updateHeaderAccount();
-              toast("Đã đăng xuất");
-              renderAccount(container, app);
-            } catch (err) {
-              toast(err.message, "error");
-            }
-          },
-          text: "Đăng xuất",
-        })
-      )
-    ),
-    h(
-      "section",
-      { class: "summary-strip", style: "margin-bottom:24px;grid-template-columns:repeat(3,minmax(0,1fr))" },
-      h("div", { class: "summary-cell" }, h("span", { class: "summary-value", text: String(me.stats?.playlists ?? 0) }), h("span", { class: "summary-label", text: "Playlist đã tạo" })),
-      h("div", { class: "summary-cell" }, h("span", { class: "summary-value", text: String(me.stats?.favorites ?? 0) }), h("span", { class: "summary-label", text: "Bài hát yêu thích" })),
-      h("div", { class: "summary-cell" }, h("span", { class: "summary-value", text: String(me.stats?.history ?? 0) }), h("span", { class: "summary-label", text: "Bài đã nghe" }))
-    ),
-    h(
-      "div",
-      { class: "account-grid" },
-      h("div", { class: "surface-card" }, h("h3", { style: "font-size:16px;margin-bottom:14px", text: "Hồ sơ cá nhân" }), profileForm),
-      h("div", { class: "surface-card" }, h("h3", { style: "font-size:16px;margin-bottom:14px", text: "Đổi mật khẩu" }), pwForm)
-    ),
-    claimSection
+        { class: "account-grid" },
+        h("div", { class: "surface-card" }, h("h3", { style: "font-size:16px;margin-bottom:14px", text: "Hồ sơ cá nhân" }), profileForm),
+        h("div", { class: "surface-card" }, h("h3", { style: "font-size:16px;margin-bottom:14px", text: "Đổi mật khẩu" }), pwForm)
+      ),
+      claimSection,
+    ].filter(Boolean)
   );
 }

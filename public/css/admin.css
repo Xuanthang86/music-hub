@@ -107,9 +107,20 @@
   display: none;
   margin-bottom: 16px;
   overflow-x: auto;
+  flex-wrap: nowrap;
   gap: 6px;
-  padding-bottom: 6px;
+  padding: 10px 16px;
   -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.admin-mobile-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.admin-mobile-tabs > a {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 /* KPI Grid */
@@ -307,6 +318,13 @@
   }
   .admin-mobile-tabs {
     display: flex;
+    position: sticky;
+    top: var(--header-h);
+    z-index: 90;
+    margin: -20px -16px 16px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+    box-shadow: 0 2px 6px rgba(15, 53, 64, 0.04);
   }
   .admin-content {
     padding: 20px 16px 64px;

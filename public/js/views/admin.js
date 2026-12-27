@@ -21,6 +21,8 @@ const VIEW_MAP = {
   settings: viewSettings,
 };
 
+let savedMobileTabScroll = 0;
+
 export async function renderAdmin(container, app, section = "dashboard") {
   if (!app.me || app.me.role !== "admin") {
     container.replaceChildren(
@@ -82,6 +84,13 @@ export async function renderAdmin(container, app, section = "dashboard") {
       })
     )
   );
+  mobileTabs.addEventListener(
+    "scroll",
+    () => {
+      savedMobileTabScroll = mobileTabs.scrollLeft;
+    },
+    { passive: true }
+  );
 
   const body = h("div", null, skeletonList(5));
   const actionSlot = h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" });
@@ -105,6 +114,15 @@ export async function renderAdmin(container, app, section = "dashboard") {
   );
 
   container.replaceChildren(h("div", { class: "admin-shell" }, sidebar, content));
+  mobileTabs.scrollLeft = savedMobileTabScroll;
+  requestAnimationFrame(() => {
+    const activeTab = mobileTabs.querySelector(".btn-primary");
+    if (activeTab) {
+      const target = activeTab.offsetLeft - (mobileTabs.clientWidth - activeTab.offsetWidth) / 2;
+      mobileTabs.scrollLeft = Math.max(0, target);
+      savedMobileTabScroll = mobileTabs.scrollLeft;
+    }
+  });
 
   try {
     await VIEW_MAP[activeSec]({ body, actionSlot, app });
