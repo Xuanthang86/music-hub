@@ -185,7 +185,6 @@ export async function viewSettings({ body, actionSlot, app }) {
   const tagline = h("input", { class: "input", type: "text", value: m.site_tagline || "" });
   const notice = h("input", { class: "input", type: "text", value: m.site_notice || "", placeholder: "Để trống nếu không hiển thị thông báo đầu trang" });
   const contact = h("input", { class: "input", type: "email", value: m.contact_email || "", placeholder: "lienhe@domain.com" });
-  const maxMb = h("input", { class: "input", type: "number", min: "1", max: "15", value: m.max_upload_mb || "15" });
   const pageSize = h("input", { class: "input", type: "number", min: "6", max: "50", value: m.default_page_size || "20" });
   const iosStore = h("input", { class: "input", type: "url", value: m.ios_store_url || "https://apps.apple.com/", placeholder: "https://apps.apple.com/..." });
   const androidStore = h("input", { class: "input", type: "url", value: m.android_store_url || "https://play.google.com/store", placeholder: "https://play.google.com/store/..." });
@@ -205,7 +204,6 @@ export async function viewSettings({ body, actionSlot, app }) {
             site_tagline: tagline.value.trim(),
             site_notice: notice.value.trim(),
             contact_email: contact.value.trim(),
-            max_upload_mb: maxMb.value.trim(),
             default_page_size: pageSize.value.trim(),
             ios_store_url: iosStore.value.trim(),
             android_store_url: androidStore.value.trim(),
@@ -224,7 +222,6 @@ export async function viewSettings({ body, actionSlot, app }) {
     h("div", { class: "field" }, h("label", { text: "Khẩu hiệu (tagline)" }), tagline),
     h("div", { class: "field full" }, h("label", { text: "Thông báo ngắn đầu trang" }), notice),
     h("div", { class: "field" }, h("label", { text: "Email liên hệ" }), contact),
-    h("div", { class: "field" }, h("label", { text: "Dung lượng tối đa mỗi tệp nhạc (1–15 MB)" }), maxMb),
     h("div", { class: "field" }, h("label", { text: "Liên kết App Store (iOS)" }), iosStore),
     h("div", { class: "field" }, h("label", { text: "Liên kết CH Play (Android)" }), androidStore),
     h("div", { class: "field" }, h("label", { text: "Số bài hát mỗi trang (6–50)" }), pageSize),
