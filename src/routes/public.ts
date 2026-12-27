@@ -10,82 +10,85 @@ import {
   parseJsonBody,
 } from "../lib/helpers.ts";
 
-const OFFICIAL_YOUTUBE_SOURCE = "YouTube – Kênh nghệ sĩ chính thức";
-
-const OFFICIAL_YOUTUBE_STARTER_CATALOG = [
-  { title: "Đừng Làm Trái Tim Anh Đau", artist: "Sơn Tùng M-TP", slug: "son-tung-mtp", channel: "Sơn Tùng M-TP Official", youtubeId: "abPmZCZZrFA" },
-  { title: "See Tình", artist: "Hoàng Thùy Linh", slug: "hoang-thuy-linh", channel: "Hoàng Thùy Linh", youtubeId: "gJHSDZfJrRY" },
-  { title: "Exit Sign", artist: "HIEUTHUHAI", slug: "hieuthuhai", channel: "HIEUTHUHAI", youtubeId: "sJt_i0hOugA" },
-  { title: "Từ Đầu", artist: "Chillies", slug: "chillies", channel: "Chillies", youtubeId: "0lqvSEdZ3oU" },
-  { title: "Mình Ơi (Our Story Version)", artist: "Ninh Dương Story", slug: "ninh-duong-story", channel: "Ninh Dương Story", youtubeId: "ywE35AaXKqI" },
+const OFFICIAL_YOUTUBE_SOURCE = "YouTube – Kênh nghệ sĩ/kênh phát hành chính thức";
+const CATALOG_GENRES = [
+  ["V-Pop", "Nhạc Việt Nam hiện đại"], ["Nhạc Tết", "Nhạc xuân, ca khúc Tết và mùa đoàn viên"],
+  ["Ballad", "Nhạc tình cảm, giai điệu nhẹ nhàng"], ["Nhạc trẻ", "Pop, R&B và các ca khúc trẻ"],
+  ["Hot trend", "Ca khúc đang được quan tâm, cập nhật theo thời điểm"], ["Acoustic", "Phiên bản mộc, trình diễn tối giản"],
+  ["Guitar", "Ca khúc và bản phối nổi bật với guitar"], ["Piano", "Piano solo và phiên bản phối piano"],
+  ["Bolero", "Nhạc trữ tình, bolero"], ["Nhạc quê hương", "Ca khúc về quê hương và đất nước"],
+] as const;
+const OFFICIAL_YOUTUBE_CATALOG = [
+  { title: "Đừng Làm Trái Tim Anh Đau", artist: "Sơn Tùng M-TP", slug: "son-tung-mtp", channel: "Sơn Tùng M-TP Official", youtubeId: "abPmZCZZrFA", genres: ["V-Pop", "Nhạc trẻ", "Hot trend"] },
+  { title: "See Tình", artist: "Hoàng Thùy Linh", slug: "hoang-thuy-linh", channel: "Hoàng Thùy Linh", youtubeId: "gJHSDZfJrRY", genres: ["V-Pop", "Nhạc trẻ", "Hot trend"] },
+  { title: "Exit Sign", artist: "HIEUTHUHAI", slug: "hieuthuhai", channel: "HIEUTHUHAI", youtubeId: "sJt_i0hOugA", genres: ["V-Pop", "Nhạc trẻ", "Hot trend"] },
+  { title: "Từ Đầu", artist: "Chillies", slug: "chillies", channel: "Chillies", youtubeId: "0lqvSEdZ3oU", genres: ["V-Pop", "Ballad", "Acoustic"] },
+  { title: "Mình Ơi (Our Story Version)", artist: "Ninh Dương Story", slug: "ninh-duong-story", channel: "Ninh Dương Story", youtubeId: "ywE35AaXKqI", genres: ["V-Pop", "Ballad"] },
+  { title: "Tết Ta Về", artist: "Đông Nhi", slug: "dong-nhi", channel: "ĐÔNG NHI", youtubeId: "HEblLwDSBSE", genres: ["Nhạc Tết", "Nhạc trẻ", "Hot trend"] },
+  { title: "Lạc Trôi (Piano Version)", artist: "Sơn Tùng M-TP", slug: "son-tung-mtp", channel: "Sơn Tùng M-TP Official", youtubeId: "GhPS0eBqQCk", genres: ["Piano", "V-Pop"] },
+  { title: "Bước Qua Nhau", artist: "Vũ.", slug: "vu", channel: "Vũ Official", youtubeId: "ixdSsW5n2rI", genres: ["Ballad", "Acoustic", "Nhạc trẻ"] },
+  { title: "Em Gái Mưa", artist: "Hương Tràm", slug: "huong-tram", channel: "Hương Tràm Official", youtubeId: "Y29OrOVJUKs", genres: ["Ballad", "V-Pop"] },
+  { title: "Việt Nam Trong Tôi Là (Acoustic Version)", artist: "Yến Lê", slug: "yen-le", channel: "Yến Lê Official", youtubeId: "AtiaMszdb3I", genres: ["Acoustic", "Guitar", "Nhạc quê hương"] },
+  { title: "Phố Thị (Acoustic Version)", artist: "Phạm Anh Duy", slug: "pham-anh-duy", channel: "Phạm Anh Duy", youtubeId: "H86eKu6ZmcI", genres: ["Acoustic", "Guitar", "Ballad"] },
 ];
-
-async function ensureOfficialYouTubeStarterCatalog(db: D1Database): Promise<void> {
-  const seedKey = "official_youtube_starter_catalog_v1";
-  const alreadySeeded = await db.prepare("SELECT value FROM settings WHERE key=?")
-    .bind(seedKey).first<{ value: string }>();
-  if (alreadySeeded?.value === "1") return;
-
-  await db.prepare(
-    "INSERT OR IGNORE INTO sources(name,website_url,default_license,default_license_url,verification_notes,trusted) VALUES(?,?,?,?,?,1)"
-  ).bind(
-    OFFICIAL_YOUTUBE_SOURCE,
-    "https://www.youtube.com/",
-    "Chỉ nhúng video qua trình phát YouTube chính thức; không tải xuống hoặc phân phối lại tệp media.",
-    "https://www.youtube.com/t/terms",
-    "Danh mục khởi tạo từ video được đăng trên kênh nghệ sĩ/đơn vị phát hành chính thức. Cần tiếp tục rà soát trạng thái nhúng và yêu cầu bản quyền."
-  ).run();
-  const source = await db.prepare("SELECT id FROM sources WHERE name=?")
-    .bind(OFFICIAL_YOUTUBE_SOURCE).first<{ id: number }>();
-  if (!source) return;
-
-  await db.prepare("INSERT OR IGNORE INTO genres(name,slug,description) VALUES(?,?,?)")
-    .bind("V-Pop", "v-pop", "Nhạc Việt Nam hiện đại").run();
-
-  for (const track of OFFICIAL_YOUTUBE_STARTER_CATALOG) {
-    await db.prepare(
-      "INSERT OR IGNORE INTO artists(name,slug,country,featured) VALUES(?,?,?,1)"
-    ).bind(track.artist, track.slug, "Việt Nam").run();
-    const artist = await db.prepare("SELECT id FROM artists WHERE name=?")
-      .bind(track.artist).first<{ id: number }>();
-    const url = `https://www.youtube.com/watch?v=${track.youtubeId}`;
-    await db.prepare(
-      `INSERT OR IGNORE INTO songs(
-        title,artist,search,genre,source_url,license,license_url,attribution,ai_declaration,
-        r2_key,checksum,mime,size,rights_status,ai_status,published,artist_id,source_id,
-        duration,description,cover_key,play_count,source_type,youtube_id
-      ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
-    ).bind(
-      track.title,
-      track.artist,
-      fold(`${track.title} ${track.artist}`),
-      "V-Pop",
-      url,
-      "YouTube Official Embed",
-      "https://www.youtube.com/t/terms",
-      `Video được nhúng từ kênh chính thức: ${track.channel}. Nội dung do chủ kênh lưu trữ và phát qua YouTube.`,
-      "Video nguồn do nghệ sĩ/đơn vị phát hành đăng tải; Music Hub không tải xuống hoặc lưu trữ bản nhạc.",
-      `yt_${track.youtubeId}`,
-      `yt_${track.youtubeId}`,
-      "video/youtube",
-      0,
-      "verified",
-      "human_verified",
-      1,
-      artist?.id ?? null,
-      source.id,
-      0,
-      "Video âm nhạc chính thức được phát trực tiếp bằng trình phát nhúng YouTube.",
-      "",
-      0,
-      "youtube",
-      track.youtubeId
-    ).run();
+async function ensureMusicCatalogSchema(db: D1Database): Promise<void> {
+  await db.prepare("CREATE TABLE IF NOT EXISTS song_genres(song_id INTEGER NOT NULL REFERENCES songs(id) ON DELETE CASCADE,genre_id INTEGER NOT NULL REFERENCES genres(id) ON DELETE CASCADE,PRIMARY KEY(song_id,genre_id))").run();
+  await db.prepare("INSERT OR IGNORE INTO song_genres(song_id,genre_id) SELECT s.id,g.id FROM songs s JOIN genres g ON g.name=s.genre WHERE COALESCE(s.genre,'')<>''").run();
+}
+async function ensureOfficialYouTubeCatalog(db: D1Database): Promise<void> {
+  await ensureMusicCatalogSchema(db);
+  const repairKey = "music_hub_utf8_repair_v1";
+  const repaired = await db.prepare("SELECT value FROM settings WHERE key=?").bind(repairKey).first<{value:string}>();
+  if (repaired?.value !== "1") {
+    const fixes = [
+      { id: "abPmZCZZrFA", title: "Đừng Làm Trái Tim Anh Đau", artist: "Sơn Tùng M-TP", channel: "Sơn Tùng M-TP Official" },
+      { id: "gJHSDZfJrRY", title: "See Tình", artist: "Hoàng Thùy Linh", channel: "Hoàng Thùy Linh" },
+      { id: "sJt_i0hOugA", title: "Exit Sign", artist: "HIEUTHUHAI", channel: "HIEUTHUHAI" },
+      { id: "0lqvSEdZ3oU", title: "Từ Đầu", artist: "Chillies", channel: "Chillies" },
+      { id: "ywE35AaXKqI", title: "Mình Ơi (Our Story Version)", artist: "Ninh Dương Story", channel: "Ninh Dương Story" },
+    ];
+    for (const item of fixes) {
+      await db.prepare("UPDATE songs SET title=?,artist=?,search=?,attribution=?,description=? WHERE youtube_id=?")
+        .bind(item.title,item.artist,item.title+" "+item.artist,"Video được nhúng từ kênh: "+item.channel+". Nội dung được phát bằng trình phát YouTube chính thức.","Video âm nhạc được phát trực tiếp từ YouTube; Music Hub không tải xuống hoặc lưu trữ bản ghi.",item.id).run();
+    }
+    const artistFixes = [
+      ["Sơn Tùng M-TP","son-tung-mtp",1],["Hoàng Thùy Linh","hoang-thuy-linh",2],
+      ["HIEUTHUHAI","hieuthuhai",3],["Chillies","chillies",4],["Ninh Dương Story","ninh-duong-story",5]
+    ] as const;
+    for (const [name,slug,id] of artistFixes) {
+      await db.prepare("UPDATE artists SET name=?,slug=?,country='Việt Nam' WHERE id=?").bind(name,slug,id).run();
+    }
+    await db.prepare("INSERT OR REPLACE INTO settings(key,value,description) VALUES(?,?,?)")
+      .bind(repairKey,"1","Chuẩn hóa UTF-8 cho dữ liệu danh mục khởi tạo đã biết.").run();
   }
-
+  for (const [name,description] of CATALOG_GENRES) {
+    const slug = name.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").replace(/Đ/g,"d").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
+    await db.prepare("INSERT OR IGNORE INTO genres(name,slug,description) VALUES(?,?,?)").bind(name,slug,description).run();
+  }
+  await db.prepare("INSERT OR IGNORE INTO sources(name,website_url,default_license,default_license_url,verification_notes,trusted) VALUES(?,?,?,?,?,1)")
+    .bind(OFFICIAL_YOUTUBE_SOURCE,"https://www.youtube.com/","Video được phát qua trình nhúng YouTube; không tải xuống hoặc phân phối lại tệp media.","https://www.youtube.com/t/terms","Ưu tiên Official Artist Channel/kênh nghệ sĩ hoặc đơn vị phát hành. Việc nhúng phụ thuộc cài đặt của chủ video; cần xử lý yêu cầu gỡ bỏ bản quyền.").run();
+  const source = await db.prepare("SELECT id FROM sources WHERE name=?").bind(OFFICIAL_YOUTUBE_SOURCE).first<{id:number}>();
+  if (!source) return;
+  for (const track of OFFICIAL_YOUTUBE_CATALOG) {
+    await db.prepare("INSERT OR IGNORE INTO artists(name,slug,country,featured) VALUES(?,?,?,1)").bind(track.artist,track.slug,"Việt Nam").run();
+    const artist = await db.prepare("SELECT id FROM artists WHERE name=?").bind(track.artist).first<{id:number}>();
+    const videoUrl = "https://www.youtube.com/watch?v="+track.youtubeId;
+    const primaryGenre = track.genres[0] || "V-Pop";
+    const search = fold([track.title,track.artist,...track.genres].join(" "));
+    await db.prepare("INSERT OR IGNORE INTO songs(title,artist,search,genre,source_url,license,license_url,attribution,ai_declaration,r2_key,checksum,mime,size,rights_status,ai_status,published,artist_id,source_id,duration,description,cover_key,play_count,source_type,youtube_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      .bind(track.title,track.artist,search,primaryGenre,videoUrl,"YouTube Official Embed","https://www.youtube.com/t/terms",
+        "Video được nhúng từ kênh đăng tải: "+track.channel+". Phát qua trình phát YouTube, không lưu trữ bản ghi trên Music Hub.",
+        "Nguồn video do nghệ sĩ/kênh phát hành đăng tải; không tải xuống hoặc phân phối lại tệp media.",
+        "yt_"+track.youtubeId,"yt_"+track.youtubeId,"video/youtube",0,"verified","human_verified",1,artist?.id ?? null,source.id,0,
+        "Video được phát trực tiếp bằng trình phát nhúng YouTube.", "",0,"youtube",track.youtubeId).run();
+    const song = await db.prepare("SELECT id FROM songs WHERE youtube_id=?").bind(track.youtubeId).first<{id:number}>();
+    if (song) for (const genreName of track.genres) {
+      const genre = await db.prepare("SELECT id FROM genres WHERE name=?").bind(genreName).first<{id:number}>();
+      if (genre) await db.prepare("INSERT OR IGNORE INTO song_genres(song_id,genre_id) VALUES(?,?)").bind(song.id,genre.id).run();
+    }
+  }
   await db.prepare("INSERT OR REPLACE INTO settings(key,value,description) VALUES(?,?,?)")
-    .bind(seedKey, "1", "Danh mục video YouTube chính thức đã được khởi tạo tự động.")
-    .run();
+    .bind("official_youtube_catalog_v2","1","Danh mục YouTube chính thức phiên bản 2 đã được khởi tạo.").run();
 }
 
 export async function handlePublicRoutes(
@@ -97,6 +100,7 @@ export async function handlePublicRoutes(
   me: User | null
 ): Promise<Response | null> {
   const db = env.DB;
+  await ensureMusicCatalogSchema(db);
 
   if (path === "config" && method === "GET") {
     const s = await getAllSettings(db);
@@ -122,7 +126,7 @@ export async function handlePublicRoutes(
   }
 
   if (path === "home" && method === "GET") {
-    await ensureOfficialYouTubeStarterCatalog(db);
+    await ensureOfficialYouTubeCatalog(db);
     const [stats, recentSongs, topSongs, artists, albums, genres, playlists] = await Promise.all([
       db
         .prepare(
@@ -165,7 +169,7 @@ export async function handlePublicRoutes(
       db
         .prepare(
           `SELECT g.id,g.name,g.slug,g.description,
-            (SELECT COUNT(*) FROM songs s WHERE s.published=1 AND s.genre=g.name) AS song_count
+            (SELECT COUNT(DISTINCT sg.song_id) FROM song_genres sg JOIN songs s ON s.id=sg.song_id WHERE sg.genre_id=g.id AND s.published=1) AS song_count
            FROM genres g
            UNION ALL
            SELECT NULL AS id, s.genre AS name, lower(s.genre) AS slug, '' AS description, COUNT(*) AS song_count
@@ -219,7 +223,7 @@ export async function handlePublicRoutes(
     else if (sort === "popular") orderBy = "s.play_count DESC, s.id DESC";
 
     const where =
-      "WHERE s.published=1 AND instr(s.search,?1)>0 AND (?2='' OR s.artist=?2) AND (?3=0 OR s.artist_id=?3) AND (?4=0 OR s.album_id=?4) AND (?5='' OR s.genre=?5)";
+      "WHERE s.published=1 AND instr(s.search,?1)>0 AND (?2='' OR s.artist=?2) AND (?3=0 OR s.artist_id=?3) AND (?4=0 OR s.album_id=?4) AND (?5='' OR s.genre=?5 OR EXISTS (SELECT 1 FROM song_genres sg JOIN genres gx ON gx.id=sg.genre_id WHERE sg.song_id=s.id AND gx.name=?5))";
 
     const [totalRow, list] = await Promise.all([
       db
