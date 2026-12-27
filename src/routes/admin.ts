@@ -640,13 +640,13 @@ export async function handleAdminRoutes(
   const candidateMatch = sub.match(/^ingestion\/candidates\/(\d+)$/);
   if (candidateMatch && method === "POST") {
     const id = Number(candidateMatch[1]);
-    const b = await parseJsonBody<{action?:string;genre?:string}>(req);
+    const b = await parseJsonBody<{action?:string;genre?:string;confirm_embed?:boolean}>(req);
     if (!b) return fail("Dữ liệu không hợp lệ");
     const candidate = await db.prepare(
       "SELECT * FROM catalog_candidates WHERE id=?"
     ).bind(id).first<{
       id:number;external_id:string;source_id:number;title:string;artist:string;
-      channel_name:string;genre:string;source_url:string;status:string;
+      channel_name:string;genre:string;source_url:string;status:string;embed_status:string;
     }>();
     if (!candidate) return fail("Không tìm thấy bài hát được phát hiện",404);
     if (candidate.status !== "pending_review") return fail("Bài hát này đã được xử lý",409);
@@ -657,6 +657,9 @@ export async function handleAdminRoutes(
       return json({ok:true,status:"rejected"});
     }
     if (b.action !== "import") return fail("Thao tác không hợp lệ");
+    if (candidate.embed_status !== "verified" && b.confirm_embed !== true) {
+      return fail("Video chưa được xác minh khả năng nhúng. Hãy mở video và xác nhận video cho phép nhúng trước khi nhập.");
+    }
 
     const youtubeId = candidate.external_id;
     if (!/^[A-Za-z0-9_-]{11}$/.test(youtubeId) || candidate.source_url !== "https://www.youtube.com/watch?v="+youtubeId) {
