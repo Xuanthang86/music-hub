@@ -58,7 +58,7 @@ function tag(block: string, name: string): string {
 function extractEntries(xml: string): Array<{
   id: string; title: string; artist: string; published: string; thumbnail: string;
 }> {
-  const entries = xml.match(/<entry(?:\\s[^>]*)?>[\\s\\S]*?<\\/entry>/gi) ?? [];
+  const entries = xml.match(/<entry(?:\s[^>]*)?>[\s\S]*?<\/entry>/gi) ?? [];
   return entries.slice(0, 20).flatMap((entry) => {
     const id = tag(entry, "yt:videoId");
     const title = tag(entry, "title").slice(0, 200);
@@ -73,7 +73,8 @@ function extractEntries(xml: string): Array<{
 export async function runCatalogIngestion(db: D1Database): Promise<{
   feeds_checked: number; candidates_added: number; errors: number;
 }> {
-  await ensureCatalogIngestionSchema(db);\n  const feeds = await db.prepare(
+  await ensureCatalogIngestionSchema(db);
+  const feeds = await db.prepare(
     "SELECT id,source_id,channel_name,channel_id,feed_url,genre FROM source_feeds WHERE enabled=1 ORDER BY id ASC LIMIT 25"
   ).all<{
     id: number; source_id: number; channel_name: string; channel_id: string;
