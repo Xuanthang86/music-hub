@@ -17,6 +17,13 @@ const CATALOG_GENRES = [
   ["Hot trend", "Ca khúc đang được quan tâm, cập nhật theo thời điểm"], ["Acoustic", "Phiên bản mộc, trình diễn tối giản"],
   ["Guitar", "Ca khúc và bản phối nổi bật với guitar"], ["Piano", "Piano solo và phiên bản phối piano"],
   ["Bolero", "Nhạc trữ tình, bolero"], ["Nhạc quê hương", "Ca khúc về quê hương và đất nước"],
+  ["Nhạc xuân", "Ca khúc mùa xuân và không khí năm mới"], ["Nhạc trữ tình", "Nhạc trữ tình Việt Nam"],
+  ["Dân ca", "Dân ca và âm nhạc truyền thống"], ["Nhạc cách mạng", "Ca khúc cách mạng và truyền thống"],
+  ["Nhạc thiếu nhi", "Âm nhạc dành cho thiếu nhi"], ["Remix", "Các phiên bản remix được phát hành hợp lệ"],
+  ["Indie Việt", "Âm nhạc độc lập Việt Nam"], ["Rock Việt", "Rock Việt Nam"],
+  ["R&B Việt", "R&B và Soul Việt Nam"], ["EDM Việt", "Nhạc điện tử Việt Nam"],
+  ["Nhạc phim", "Nhạc phim và nhạc chủ đề"], ["Nhạc không lời", "Nhạc hòa tấu và không lời"],
+  ["Lofi", "Các phiên bản lofi được phát hành hợp lệ"],
 ] as const;
 const OFFICIAL_YOUTUBE_CATALOG = [
   { title: "Đừng Làm Trái Tim Anh Đau", artist: "Sơn Tùng M-TP", slug: "son-tung-mtp", channel: "Sơn Tùng M-TP Official", youtubeId: "abPmZCZZrFA", genres: ["V-Pop", "Nhạc trẻ", "Hot trend"] },
