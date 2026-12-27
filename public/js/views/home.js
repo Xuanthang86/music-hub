@@ -225,49 +225,62 @@ export async function renderHome(container, app) {
   } = data || {};
   let activeFeed = "recent";
 
+  const searchInput = h("input", {
+    class: "youtube-search-input",
+    type: "search",
+    placeholder: "Tìm bài hát, nghệ sĩ...",
+    "aria-label": "Tìm bài hát hoặc nghệ sĩ",
+  });
+  const runSearch = () => {
+    const q = searchInput.value.trim();
+    if (q) location.href = "/explore?q=" + encodeURIComponent(q);
+  };
+  searchInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") runSearch();
+  });
+
   const hero = h(
     "section",
-    { class: "hero-split" },
+    { class: "youtube-home-intro" },
     h(
       "div",
-      { class: "hero-copy" },
-      h("div", { class: "hero-kicker", text: "Thư viện âm nhạc" }),
-      h("h1", { class: "hero-title", text: app.config.site_name || "Music Hub" }),
-      h("p", {
-        class: "hero-desc",
-        text: "Nghe nhạc trực tuyến chất lượng cao, không quảng cáo. Khám phá giai điệu mới, tạo playlist yêu thích và tận hưởng âm nhạc liền mạch trên mọi thiết bị.",
-      }),
-      h(
-        "div",
-        { class: "hero-actions" },
-        recent_songs.length
-          ? h("button", {
-              class: "btn btn-primary",
-              type: "button",
-              onClick: () => app.player.playList(recent_songs, 0),
-              text: "Nghe bài mới nhất",
-            })
-          : h("a", { class: "btn btn-primary", href: "#/explore", text: "Khám phá thư viện" }),
-        h("a", { class: "btn", href: "#/library", text: "Thư viện cá nhân" })
-      )
+      { class: "youtube-home-copy" },
+      h("div", { class: "youtube-eyebrow", text: "MUSIC HUB · ÂM NHẠC VIỆT" }),
+      h("h1", { class: "youtube-home-title", text: "Khám phá âm nhạc Việt Nam" }),
+      h("p", { class: "youtube-home-desc", text: "Video âm nhạc, ca khúc mới và nghệ sĩ Việt Nam — phát trực tiếp từ các kênh YouTube chính thức." })
     ),
     h(
       "div",
-      { class: "hero-media" },
-      safeImg("/assets/hero-listening-room.jpg", "Không gian nghe nhạc sáng tự nhiên", "/assets/artwork-studio.jpg")
+      { class: "youtube-search" },
+      searchInput,
+      h("button", { class: "youtube-search-button", type: "button", "aria-label": "Tìm kiếm", onClick: runSearch }, icon("search"))
     )
   );
 
-  const summary = h(
-    "section",
-    { class: "summary-strip", "aria-label": "Tổng quan thư viện" },
-    h("div", { class: "summary-cell" }, h("span", { class: "summary-value", text: String(stats.songs || 0) }), h("span", { class: "summary-label", text: "Bài hát đã duyệt" })),
-    h("div", { class: "summary-cell" }, h("span", { class: "summary-value", text: String(stats.artists || 0) }), h("span", { class: "summary-label", text: "Nghệ sĩ" })),
-    h("div", { class: "summary-cell" }, h("span", { class: "summary-value", text: String(stats.albums || 0) }), h("span", { class: "summary-label", text: "Album" })),
-    h("div", { class: "summary-cell" }, h("span", { class: "summary-value", text: String(stats.plays || 0) }), h("span", { class: "summary-label", text: "Lượt nghe ghi nhận" }))
+  const categoryBar = h(
+    "nav",
+    { class: "youtube-category-bar", "aria-label": "Lọc thể loại âm nhạc" },
+    h("a", { class: "youtube-chip is-active", href: "/explore", text: "Tất cả" }),
+    ...genres.slice(0, 12).map((genre) =>
+      h("a", { class: "youtube-chip", href: "/explore?genre=" + encodeURIComponent(genre.name), text: genre.name })
+    )
   );
 
-  // Feed section with Tabs (compact view, avoids long dumping)
+  const sidebar = h(
+    "aside",
+    { class: "youtube-sidebar", "aria-label": "Điều hướng thư viện" },
+    h("a", { class: "youtube-side-link is-active", href: "/", text: "⌂  Trang chủ" }),
+    h("a", { class: "youtube-side-link", href: "/explore", text: "▶  Khám phá" }),
+    h("a", { class: "youtube-side-link", href: "/artists", text: "♫  Nghệ sĩ" }),
+    h("a", { class: "youtube-side-link", href: "/albums", text: "▣  Album" }),
+    h("a", { class: "youtube-side-link", href: "/genres", text: "☷  Thể loại" }),
+    h("div", { class: "youtube-side-divider" }),
+    h("a", { class: "youtube-side-link", href: "/playlists", text: "▤  Playlist" }),
+    h("a", { class: "youtube-side-link", href: "/favorites", text: "♡  Yêu thích" }),
+    h("a", { class: "youtube-side-link", href: "/history", text: "◷  Lịch sử nghe" }),
+    h("div", { class: "youtube-side-note", text: `${stats.songs || 0} video · ${stats.artists || 0} nghệ sĩ` })
+  );
+
   const feedBody = h("div");
   const drawFeed = () => {
     const list = activeFeed === "popular" ? top_songs : recent_songs;
@@ -276,38 +289,76 @@ export async function renderHome(container, app) {
         emptyState(
           "Thư viện đang chờ những bản nhạc đầu tiên",
           app.me?.role === "admin"
-            ? "Bạn đang đăng nhập với quyền quản trị. Hãy tải lên bài hát có giấy phép và duyệt xuất bản trong trang Quản trị."
-            : "Quản trị viên chưa xuất bản bài hát nào. Hãy quay lại sau hoặc đăng nhập để tạo playlist sẵn.",
+            ? "Bạn đang đăng nhập với quyền quản trị. Hãy thêm video từ kênh nghệ sĩ hoặc đơn vị phát hành chính thức."
+            : "Quản trị viên chưa xuất bản bài hát nào. Hãy quay lại sau.",
           app.me?.role === "admin"
-            ? h("a", { class: "btn btn-primary btn-sm", href: "#/admin/songs", text: "Mở quản lý nhạc" })
-            : h("a", { class: "btn btn-sm", href: "#/account", text: "Đi đến Tài khoản" })
+            ? h("a", { class: "btn btn-primary btn-sm", href: "/admin/songs", text: "Mở quản lý nhạc" })
+            : h("a", { class: "btn btn-sm", href: "/account", text: "Đi đến Tài khoản" })
         )
       );
       return;
     }
-    const visible = list.slice(0, 6);
-    const listEl = h("div", { class: "track-list" }, ...visible.map((s, i) => renderTrackRow(s, list, i, app)));
-    const more = list.length > 6
-      ? h("div", { style: "margin-top:12px;text-align:center" }, h("a", { class: "btn btn-sm", href: "#/explore", text: `Xem toàn bộ thư viện (${stats.songs})` }))
-      : null;
-    feedBody.replaceChildren(listEl, more);
+
+    const cards = list.map((song, index) => {
+      const thumb = h(
+        "button",
+        {
+          class: "youtube-video-thumb",
+          type: "button",
+          "aria-label": `Phát ${song.title}`,
+          onClick: () => app.player.playList(list, index),
+        },
+        safeImg(artworkUrl(song), song.title),
+        h("span", { class: "youtube-thumb-play" }, icon("play", true)),
+        h("span", { class: "youtube-thumb-source", text: "VIDEO" })
+      );
+      return h(
+        "article",
+        { class: "youtube-video-card", "data-song-id": String(song.id) },
+        thumb,
+        h(
+          "div",
+          { class: "youtube-video-info" },
+          h("div", { class: "youtube-video-avatar" }, safeImg(artworkUrl(song), song.artist || "Nghệ sĩ")),
+          h(
+            "div",
+            { class: "youtube-video-text" },
+            h("button", { class: "youtube-video-title", type: "button", text: song.title, onClick: () => app.player.playList(list, index) }),
+            h("div", { class: "youtube-video-artist", text: song.artist || "Nghệ sĩ Việt Nam" }),
+            h("div", { class: "youtube-video-meta", text: `${Number(song.play_count || 0).toLocaleString("vi-VN")} lượt nghe · YouTube chính thức` })
+          ),
+          h("button", {
+            class: "youtube-video-more",
+            type: "button",
+            title: "Chi tiết bài hát",
+            "aria-label": "Chi tiết bài hát",
+            onClick: () => openSongDetailModal(song.id, list, index, app),
+          }, icon("more"))
+        )
+      );
+    });
+
+    feedBody.replaceChildren(h("div", { class: "youtube-video-grid" }, ...cards));
   };
 
-  const tabRecent = h("button", { class: "tab-btn active", type: "button", text: "Mới phát hành", onClick: () => { activeFeed = "recent"; tabRecent.classList.add("active"); tabPop.classList.remove("active"); drawFeed(); } });
-  const tabPop = h("button", { class: "tab-btn", type: "button", text: "Nghe nhiều nhất", onClick: () => { activeFeed = "popular"; tabPop.classList.add("active"); tabRecent.classList.remove("active"); drawFeed(); } });
+  const tabRecent = h("button", { class: "youtube-tab active", type: "button", text: "Mới cập nhật", onClick: () => { activeFeed = "recent"; tabRecent.classList.add("active"); tabPop.classList.remove("active"); drawFeed(); } });
+  const tabPop = h("button", { class: "youtube-tab", type: "button", text: "Phổ biến", onClick: () => { activeFeed = "popular"; tabPop.classList.add("active"); tabRecent.classList.remove("active"); drawFeed(); } });
   drawFeed();
 
   const feedSection = h(
     "section",
-    { class: "section" },
+    { class: "youtube-feed-section" },
     h(
       "div",
-      { class: "section-head" },
-      h("h2", { class: "section-title", text: "Khám phá bài hát" }),
-      h("a", { class: "section-link", href: "#/explore", text: "Xem tất cả" })
+      { class: "youtube-section-head" },
+      h("div", null,
+        h("h2", { class: "youtube-section-title", text: "Video âm nhạc dành cho bạn" }),
+        h("p", { class: "youtube-section-subtitle", text: `${stats.songs || 0} bài hát đã xuất bản trong thư viện` })
+      ),
+      h("div", { class: "youtube-tabs" }, tabRecent, tabPop)
     ),
-    h("div", { class: "tabs", role: "tablist" }, tabRecent, tabPop),
-    feedBody
+    feedBody,
+    h("div", { class: "youtube-view-all" }, h("a", { href: "/explore", text: "Xem toàn bộ thư viện →" }))
   );
 
   // Featured artists / albums (only show sections with real data to keep page airy & truthful)
@@ -436,5 +487,7 @@ export async function renderHome(container, app) {
     );
   }
 
-  container.replaceChildren(hero, summary, feedSection, ...extraSections);
+  const content = h("div", { class: "youtube-content" }, hero, categoryBar, feedSection, ...extraSections);
+  const shell = h("div", { class: "youtube-shell" }, sidebar, content);
+  container.replaceChildren(shell);
 }
