@@ -25,7 +25,8 @@ const VIEW_MAP = {
 
 let savedMobileTabScroll = 0;
 
-export async function renderAdmin(container, app, section = "dashboard") {
+export async function renderAdmin(container, app, section = "dashboard", opts = {}) {
+  const isStale = typeof opts.isStale === "function" ? opts.isStale : () => false;
   if (!app.me || app.me.role !== "admin") {
     container.replaceChildren(
       h(
@@ -127,8 +128,9 @@ export async function renderAdmin(container, app, section = "dashboard") {
   });
 
   try {
-    await VIEW_MAP[activeSec]({ body, actionSlot, app });
+    await VIEW_MAP[activeSec]({ body, actionSlot, app, isStale });
   } catch (err) {
+    if (isStale()) return;
     body.replaceChildren(emptyState("Không thể tải dữ liệu quản trị", err.message));
   }
 }

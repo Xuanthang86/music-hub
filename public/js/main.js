@@ -156,7 +156,15 @@ function openAccountMenu() {
   const makeLink = (iconName, label, href) =>
     h(
       "a",
-      { class: "account-menu-item", href, onClick: close },
+      {
+        class: "account-menu-item",
+        href,
+        onClick: (e) => {
+          e.preventDefault();
+          close();
+          navigateTo(href);
+        },
+      },
       h("span", { class: "account-menu-ico", "aria-hidden": "true" }, icon(iconName)),
       h("span", { text: label })
     );
@@ -298,7 +306,11 @@ if (chipMoreBtn) {
           class: "more-menu-item",
           href,
           text: label,
-          onClick: close,
+          onClick: (e) => {
+            e.preventDefault();
+            close();
+            navigateTo(href);
+          },
         })
       )
     );
@@ -426,7 +438,7 @@ async function route() {
     await renderAccount(mainEl, app);
   } else if (parts[0] === "admin") {
     setActiveNav("", "");
-    await renderAdmin(mainEl, app, parts[1] || "dashboard");
+    await renderAdmin(mainEl, app, parts[1] || "dashboard", navOpts);
   } else {
     setActiveNav("home", "home");
     await renderHome(mainEl, app, navOpts);
@@ -451,6 +463,22 @@ async function confirmRouteChange() {
   clearAllDirty();
   closeModal();
   return true;
+}
+
+async function navigateTo(target) {
+  const nextPath = String(target || "/").startsWith("#/")
+    ? String(target).slice(1)
+    : String(target || "/");
+  if (!(await confirmRouteChange())) {
+    history.replaceState(null, "", currentPath);
+    return;
+  }
+  if (nextPath !== location.pathname + location.search) {
+    history.pushState(null, "", nextPath);
+  }
+  currentPath = location.pathname + location.search;
+  const committed = await route();
+  if (committed) window.scrollTo({ top: 0 });
 }
 
 // Normalize old #/ links into clean path URLs without breaking saved bookmarks.

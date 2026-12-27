@@ -1259,9 +1259,10 @@
 .yt-stage.is-mini {
   right: 0;
   bottom: 0;
-  width: 1px;
-  height: 1px;
-  max-width: 1px;
+  z-index: -1;
+  width: 200px;
+  height: 112px;
+  max-width: 200px;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -1337,16 +1338,17 @@
 }
 
 .yt-stage.is-mini .yt-stage-frame {
-  height: 1px;
-  min-height: 1px;
-  aspect-ratio: auto;
+  width: 200px;
+  height: 112px;
+  min-height: 112px;
+  aspect-ratio: 16 / 9;
   overflow: hidden;
-  opacity: 0.01;
   pointer-events: none;
 }
 
 .yt-stage.is-mini .yt-stage-frame iframe {
-  height: 180px;
+  width: 200px;
+  height: 112px;
 }
 
 .watch-body {
@@ -1864,8 +1866,8 @@ body.has-watch-open {
     width: min(304px, calc(100vw - 24px));
   }
   .yt-stage.is-mini {
-    width: 1px;
-    height: 1px;
+    width: 200px;
+    height: 112px;
   }
 }
 

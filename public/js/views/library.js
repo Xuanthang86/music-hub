@@ -61,7 +61,7 @@ export async function renderExplore(container, app, queryParams, opts = {}) {
       h("p", {
         class: "page-subtitle",
         text: isBgMode
-          ? "Danh sách gọn nhẹ không cần hình ảnh — nhấn trực tiếp vào bài hát hoặc liên khúc dài để phát ngay."
+          ? "Danh sách gọn nhẹ không cần hình ảnh — nhấn trực tiếp để phát. Nguồn Audio hỗ trợ phát khi khóa màn hình; nguồn YouTube sẽ tạm dừng khi thoát trình duyệt."
           : "Tìm kiếm, lọc theo nghệ sĩ hoặc thể loại trong toàn bộ kho nhạc đã kiểm duyệt.",
       })
     )

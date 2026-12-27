@@ -34,7 +34,10 @@ export function renderTrackRow(song, list, index, app, opts = {}) {
           type: "button",
           "data-index": String(index + 1),
           "aria-label": `Phát ${song.title}`,
-          onClick: playSong,
+          onClick: (ev) => {
+            ev.stopPropagation();
+            playSong();
+          },
         },
         isPlaying ? icon("play", true) : h("span", { class: "tnum", text: String(index + 1) })
       )
@@ -44,7 +47,10 @@ export function renderTrackRow(song, list, index, app, opts = {}) {
           class: "track-art",
           type: "button",
           "aria-label": `Phát ${song.title}`,
-          onClick: playSong,
+          onClick: (ev) => {
+            ev.stopPropagation();
+            playSong();
+          },
         },
         safeImg(artworkUrl(song), song.title)
       );
@@ -53,7 +59,11 @@ export function renderTrackRow(song, list, index, app, opts = {}) {
     class: "track-title-btn",
     type: "button",
     text: song.title,
-    onClick: () => (hideArt ? playSong() : openSongDetailModal(song.id, list, index, app)),
+    onClick: (ev) => {
+      ev.stopPropagation();
+      if (hideArt) playSong();
+      else openSongDetailModal(song.id, list, index, app);
+    },
   });
 
   const tagParts = [];

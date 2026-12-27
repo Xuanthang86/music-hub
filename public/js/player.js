@@ -117,6 +117,7 @@ export function createPlayer(app) {
   const artistEl = document.getElementById("player-artist");
   const coverWrap = document.getElementById("player-cover");
   const timeEl = document.getElementById("player-time");
+  const timeMobileEl = document.getElementById("player-time-mobile");
   const seekEl = document.getElementById("player-seek");
   const volEl = document.getElementById("player-volume");
 
@@ -695,6 +696,19 @@ export function createPlayer(app) {
     return `${fmt(cur)} / ${fmt(dur)}`;
   }
 
+  function syncSeekUi(cur, dur) {
+    const safeCur = Math.max(0, Number(cur) || 0);
+    const safeDur = Math.max(0, Number(dur) || 0);
+    const pct = safeDur > 0 ? Math.min(100, Math.max(0, (safeCur / safeDur) * 100)) : 0;
+    if (!state.seeking) {
+      seekEl.value = String(pct);
+    }
+    seekEl.style.setProperty("--seek-pct", `${pct}%`);
+    const label = formatTimePair(safeCur, safeDur);
+    if (timeEl) timeEl.textContent = label;
+    if (timeMobileEl) timeMobileEl.textContent = label;
+  }
+
   function trackHeardTime(cur, dur) {
     const delta = cur - state.lastTime;
     state.lastTime = cur;
@@ -724,21 +738,20 @@ export function createPlayer(app) {
 
   function startYtTick() {
     stopYtTick();
-    state.ytTick = setInterval(() => {
+    const tick = () => {
       if (!isYouTubeSong() || !state.ytReady || !state.ytPlayer) {
         stopYtTick();
         return;
       }
       const cur = activeTime();
       const dur = activeDuration();
-      if (!state.seeking && dur > 0) {
-        seekEl.value = String(Math.min(100, (cur / dur) * 100));
-      }
-      timeEl.textContent = formatTimePair(cur, dur);
+      syncSeekUi(cur, dur);
       savePlaybackPos(false);
       updateMediaPosition();
       trackHeardTime(cur, dur);
-    }, 500);
+    };
+    tick();
+    state.ytTick = setInterval(tick, 250);
   }
 
   function applyVolumeToYt() {
@@ -803,7 +816,11 @@ export function createPlayer(app) {
             }
           } else if (state.ytPendingAutoplay) {
             const pState = ev?.target?.getPlayerState?.();
-            if (pState !== YT.PlayerState.PLAYING) {
+            if (pState === YT.PlayerState.PLAYING) {
+              setYtPlaying(true);
+              startYtTick();
+              updateIcons();
+            } else {
               try {
                 state.ytPlayer.playVideo();
               } catch {
@@ -826,7 +843,10 @@ export function createPlayer(app) {
             savePlaybackPos(true);
             updateIcons();
             if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
-          } else if (st === YT.PlayerState.CUED && state.ytPendingAutoplay) {
+          } else if (st === YT.PlayerState.BUFFERING && state.ytPendingAutoplay) {
+            setYtPlaying(true);
+            updateIcons();
+          } else if ((st === YT.PlayerState.CUED || st === -1) && state.ytPendingAutoplay) {
             try {
               state.ytPlayer.playVideo();
             } catch {
@@ -853,6 +873,8 @@ export function createPlayer(app) {
     });
   }
 
+  let ytMountAt = 0;
+
   function resetYtPlayer() {
     stopYtTick();
     setYtPlaying(false);
@@ -866,10 +888,12 @@ export function createPlayer(app) {
     state.ytPlayer = null;
     state.ytReady = false;
     state.ytAttaching = false;
+    ytMountAt = 0;
   }
 
   function ensureYouTubeAndLoad(videoId, { autoplay = true, startAt = 0 } = {}) {
     ytStage.hidden = false;
+    const prevPendingId = state.ytPendingId;
     state.ytPendingId = videoId;
     state.ytPendingStart = Math.max(0, Math.floor(startAt));
     state.ytPendingAutoplay = autoplay;
@@ -885,7 +909,8 @@ export function createPlayer(app) {
         if (autoplay) {
           state.ytPlayer.loadVideoById({ videoId, startSeconds: state.ytPendingStart });
           state.ytPlayer.playVideo?.();
-          state.ytPlaying = true;
+          setYtPlaying(true);
+          startYtTick();
           updateIcons();
         } else {
           state.ytPlayer.cueVideoById({ videoId, startSeconds: state.ytPendingStart });
@@ -896,7 +921,11 @@ export function createPlayer(app) {
         resetYtPlayer();
       }
     } else if (state.ytPlayer || state.ytAttaching) {
-      // Previous iframe had not finished initializing; replace cleanly so Next/Skip always works
+      // Avoid destroying an iframe that just started loading the exact same video
+      if (prevPendingId === videoId && Date.now() - ytMountAt < 2500) {
+        return;
+      }
+      // Previous iframe was stuck or for a different song; replace cleanly
       resetYtPlayer();
     }
 
@@ -912,9 +941,10 @@ export function createPlayer(app) {
     iframe.style.border = "0";
     iframe.src = buildYouTubeEmbedUrl(videoId, state.ytPendingStart, autoplay);
     ytMount.replaceChildren(iframe);
+    ytMountAt = Date.now();
 
     if (autoplay) {
-      state.ytPlaying = true;
+      setYtPlaying(true);
       updateIcons();
       if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
       setTimeout(() => {
@@ -926,8 +956,10 @@ export function createPlayer(app) {
           } catch {
             // ignore
           }
+        } else if (st === 1) {
+          startYtTick();
         }
-      }, 1200);
+      }, 900);
     }
 
     state.ytAttaching = true;
@@ -963,6 +995,7 @@ export function createPlayer(app) {
     state.lastTime = 0;
     state.counted = false;
     state.pendingRestorePos = Math.max(0, Number(startAt) || 0);
+    syncSeekUi(state.pendingRestorePos, song.duration || 0);
 
     if (isYouTubeSong(song)) {
       audio.pause();
@@ -1016,8 +1049,15 @@ export function createPlayer(app) {
         ensureYouTubeAndLoad(song.youtube_id, { autoplay: true, startAt: state.pendingRestorePos || activeTime() });
         return;
       }
-      if (state.ytPlaying) state.ytPlayer.pauseVideo();
-      else state.ytPlayer.playVideo();
+      const pState = state.ytPlayer.getPlayerState?.();
+      if (pState === 1) {
+        state.ytPendingAutoplay = false;
+        state.ytPlayer.pauseVideo();
+      } else {
+        state.ytPendingAutoplay = true;
+        state.ytPlayer.playVideo();
+        startYtTick();
+      }
       return;
     }
     if (!audio.getAttribute("src") || audio.error) {
@@ -1491,14 +1531,19 @@ export function createPlayer(app) {
       );
     }
   });
+  audio.addEventListener("loadedmetadata", () => {
+    if (isYouTubeSong()) return;
+    syncSeekUi(audio.currentTime || 0, audio.duration || currentSong()?.duration || 0);
+  });
+  audio.addEventListener("durationchange", () => {
+    if (isYouTubeSong()) return;
+    syncSeekUi(audio.currentTime || 0, audio.duration || currentSong()?.duration || 0);
+  });
   audio.addEventListener("timeupdate", () => {
     if (isYouTubeSong()) return;
-    const dur = audio.duration || 0;
+    const dur = audio.duration || currentSong()?.duration || 0;
     const cur = audio.currentTime || 0;
-    if (!state.seeking && dur > 0) {
-      seekEl.value = String((cur / dur) * 100);
-    }
-    timeEl.textContent = formatTimePair(cur, dur);
+    syncSeekUi(cur, dur);
     savePlaybackPos(false);
     updateMediaPosition();
     trackHeardTime(cur, dur);
@@ -1511,21 +1556,43 @@ export function createPlayer(app) {
   // Deliberately do not pause on visibility changes: direct audio may continue in background.
   window.addEventListener("pagehide", () => savePlaybackPos(true));
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") savePlaybackPos(true);
+    if (document.visibilityState === "hidden") {
+      savePlaybackPos(true);
+      return;
+    }
+    if (isYouTubeSong() && state.ytReady && state.ytPlayer) {
+      const pState = state.ytPlayer.getPlayerState?.();
+      if (pState === 1) {
+        setYtPlaying(true);
+        startYtTick();
+      } else if (pState === 2) {
+        setYtPlaying(false);
+        stopYtTick();
+      }
+      syncSeekUi(activeTime(), activeDuration());
+      updateIcons();
+    } else if (!isYouTubeSong() && currentSong()) {
+      syncSeekUi(audio.currentTime || 0, audio.duration || currentSong()?.duration || 0);
+      updateIcons();
+    }
   });
   window.addEventListener("beforeunload", () => savePlaybackPos(true));
 
   seekEl.addEventListener("input", () => {
     state.seeking = true;
     const dur = activeDuration();
+    const pct = Math.min(100, Math.max(0, Number(seekEl.value) || 0));
+    seekEl.style.setProperty("--seek-pct", `${pct}%`);
     if (dur > 0) {
-      const target = (Number(seekEl.value) / 100) * dur;
+      const target = (pct / 100) * dur;
       if (isYouTubeSong() && state.ytReady && state.ytPlayer?.seekTo) {
         state.ytPlayer.seekTo(target, true);
       } else {
         audio.currentTime = target;
       }
-      timeEl.textContent = formatTimePair(target, dur);
+      const label = formatTimePair(target, dur);
+      if (timeEl) timeEl.textContent = label;
+      if (timeMobileEl) timeMobileEl.textContent = label;
     }
   });
   seekEl.addEventListener("change", () => {
@@ -1630,10 +1697,7 @@ export function createPlayer(app) {
   updateMeta();
   if (currentSong()) {
     const restoredDur = currentSong().duration || 0;
-    if (restoredDur > 0 && state.pendingRestorePos > 0) {
-      seekEl.value = String(Math.min(100, (state.pendingRestorePos / restoredDur) * 100));
-    }
-    timeEl.textContent = formatTimePair(state.pendingRestorePos, restoredDur);
+    syncSeekUi(state.pendingRestorePos, restoredDur);
   }
 
   return {
