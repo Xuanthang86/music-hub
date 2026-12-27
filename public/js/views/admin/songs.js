@@ -66,6 +66,7 @@ export async function viewSongs({ body, actionSlot, app }) {
     const attrIn = h("input", { class: "input", type: "text", required: true, placeholder: "Tác giả / Kênh chính thức", value: song?.attribution || "" });
     const aiIn = h("input", { class: "input", type: "text", required: true, placeholder: "Ví dụ: Thu âm trực tiếp / MV chính thức, không dùng AI", value: song?.ai_declaration || "" });
     const descIn = h("textarea", { class: "textarea", placeholder: "Ghi chú thêm về bài hát, MV..." }, song?.description || "");
+    const submitBtn = h("button", { class: "btn btn-primary", type: "submit", text: isEdit ? "Lưu / cập nhật nguồn phát" : (modeSel.value === "audio" ? "Thêm Audio chờ duyệt" : "Thêm video chờ duyệt") });
 
     const fileRow = h("div", { class: "field full" }, h("p", { class: "form-hint", text: "Music Hub không tải hoặc lưu trữ tệp media. Video phát bằng trình nhúng YouTube chính thức; Audio phát từ URL HTTPS trực tiếp do chủ sở hữu/đơn vị cấp quyền cung cấp. Ảnh bìa dùng URL HTTPS." }));
     const ytRow = h("div", { class: "field full" }, reqLabel("Liên kết hoặc mã video YouTube chính thức"), ytIn);
@@ -83,6 +84,9 @@ export async function viewSongs({ body, actionSlot, app }) {
         if (!licUrlIn.value) licUrlIn.value = "https://www.youtube.com/t/terms";
         if (!aiIn.value) aiIn.value = "Phát nhúng MV chính thức từ kênh nghệ sĩ/đơn vị phát hành trên YouTube.";
       }
+      submitBtn.textContent = isEdit
+        ? "Lưu / cập nhật nguồn phát"
+        : (isYt ? "Thêm video chờ duyệt" : "Thêm Audio chờ duyệt");
     };
     modeSel.addEventListener("change", syncMode);
     ytIn.addEventListener("input", () => {
@@ -100,7 +104,6 @@ export async function viewSongs({ body, actionSlot, app }) {
       }
     });
 
-    const submitBtn = h("button", { class: "btn btn-primary", type: "submit", text: isEdit ? "Lưu / cập nhật nguồn phát" : (modeSel.value === "audio" ? "Thêm Audio chờ duyệt" : "Thêm video chờ duyệt") });
 
     const form = h(
       "form",
@@ -132,7 +135,7 @@ export async function viewSongs({ body, actionSlot, app }) {
               toast("Đã cập nhật thông tin bài hát", "ok");
             } else {
               await post("admin/songs", fd);
-              toast("Đã thêm video YouTube chờ kiểm duyệt.", "ok");
+              toast(modeSel.value === "audio" ? "Đã thêm nguồn Audio chờ kiểm duyệt." : "Đã thêm video YouTube chờ kiểm duyệt.", "ok");
             }
             closeModal();
             load();
