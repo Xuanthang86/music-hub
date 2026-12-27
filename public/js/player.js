@@ -20,6 +20,7 @@ function compactSong(s) {
     duration: Number(s.duration) || 0,
     source_type: s.source_type === "youtube" ? "youtube" : "audio",
     youtube_id: String(s.youtube_id || ""),
+    source_url: String(s.source_url || ""),
     album_title: String(s.album_title || ""),
     cover_key: String(s.cover_key || ""),
     album_cover_key: String(s.album_cover_key || ""),
@@ -456,7 +457,10 @@ export function createPlayer(app) {
     }
 
     stopYouTube(true);
-    audio.src = `/api/audio/${song.id}`;
+    // Direct HTTPS audio streams play through the native audio element, allowing
+    // Safari/iOS to expose lock-screen controls. Legacy R2-backed rows keep the API fallback.
+    const directAudioUrl = /^https:\/\//i.test(song.source_url || "") ? song.source_url : "";
+    audio.src = directAudioUrl || `/api/audio/${song.id}`;
     audio.load();
     if (autoplay) {
       audio.play().catch((err) => {
@@ -813,6 +817,11 @@ export function createPlayer(app) {
   audio.addEventListener("play", () => {
     updateIcons();
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
+  });
+  audio.addEventListener("playing", () => {
+    updateIcons();
+    if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
+    updateMediaPosition();
   });
   audio.addEventListener("pause", () => {
     updateIcons();
