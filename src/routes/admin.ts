@@ -297,21 +297,26 @@ export async function handleAdminRoutes(
     for (const name of genreNames) await ensureGenre(db, name);
     const search = fold(`${title} ${artist} ${genreNames.join(" ")} ${description}`);
 
-    const youtubeId = extractYouTubeId(fields.youtube_id ?? fields.source_url ?? "");
-    if (!youtubeId) return fail("Bài hát cũ cần được cập nhật bằng liên kết YouTube hợp lệ để tiếp tục phát khi không có R2.");
-    const youtubeUrl = `https://www.youtube.com/watch?v=${youtubeId}`;
+    const sourceType = fields.source_type === "audio" ? "audio" : "youtube";
+    const youtubeId = sourceType === "youtube" ? extractYouTubeId(fields.youtube_id ?? sourceUrl) : "";
+    if (sourceType === "youtube" && !youtubeId) return fail("Vui lòng nhập liên kết hoặc mã video YouTube hợp lệ.");
+    if (sourceType === "audio" && extractYouTubeId(sourceUrl)) return fail("Nguồn Audio phải là URL luồng âm thanh trực tiếp, không phải liên kết YouTube.");
+    const normalizedSourceUrl = sourceType === "youtube" ? `https://www.youtube.com/watch?v=${youtubeId}` : sourceUrl;
+    const checksum = sourceType === "youtube" ? `yt_${youtubeId}` : `audio_${normalizedSourceUrl}`;
+    const r2Key = sourceType === "youtube" ? `yt_${youtubeId}` : "";
+    const mime = sourceType === "youtube" ? "video/youtube" : "audio/mpeg";
 
     await db
       .prepare(
         `UPDATE songs SET title=?,artist=?,genre=?,source_url=?,license=?,license_url=?,attribution=?,ai_declaration=?,
-          search=?,artist_id=?,album_id=?,source_id=?,duration=?,description=?,cover_key=?,youtube_id=?,source_type='youtube',r2_key=?,checksum=?,mime='video/youtube',size=0,updated_at=CURRENT_TIMESTAMP
+          search=?,artist_id=?,album_id=?,source_id=?,duration=?,description=?,cover_key=?,youtube_id=?,source_type=?,r2_key=?,checksum=?,mime=?,size=0,updated_at=CURRENT_TIMESTAMP
          WHERE id=?`
       )
       .bind(
         title,
         artist,
         genre,
-        youtubeUrl,
+        normalizedSourceUrl,
         license,
         licenseUrl,
         attribution,
@@ -324,8 +329,10 @@ export async function handleAdminRoutes(
         description,
         coverKey,
         youtubeId,
-        `yt_${youtubeId}`,
-        `yt_${youtubeId}`,
+        sourceType,
+        r2Key,
+        checksum,
+        mime,
         id
       )
       .run();
