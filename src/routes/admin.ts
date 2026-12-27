@@ -169,7 +169,7 @@ export async function handleAdminRoutes(
     return json({ items: rows.results, total: total ?? 0, page, limit });
   }
 
-  // SONGS CREATE (OFFICIAL YOUTUBE EMBED; NO SERVER MEDIA STORAGE)
+  // SONGS CREATE (DIRECT AUDIO URL OR OFFICIAL YOUTUBE EMBED; NO SERVER MEDIA STORAGE)
   if (sub === "songs" && method === "POST") {
     const ct = req.headers.get("Content-Type") || "";
     const fields: Record<string, string> = {};
@@ -182,14 +182,18 @@ export async function handleAdminRoutes(
       for (const [key, value] of Object.entries(body)) fields[key] = String(value ?? "").trim();
     }
     const getStr = (key: string, max = 500) => (fields[key] ?? "").slice(0, max);
-    const youtubeId = extractYouTubeId(getStr("youtube_id", 300) || getStr("source_url", 500));
+    const sourceType = getStr("source_type", 20) === "audio" ? "audio" : "youtube";
+    const youtubeId = sourceType === "youtube" ? extractYouTubeId(getStr("youtube_id", 300) || getStr("source_url", 500)) : "";
     const title = getStr("title", 200);
     const artist = getStr("artist", 120);
     const genre = getStr("genre", 80);
     const genreNames = [...new Set((getStr("genres", 500) || genre).split(",").map((v) => v.trim().slice(0, 80)).filter(Boolean))];
-    const sourceUrl = getStr("source_url", 500) || (youtubeId ? `https://www.youtube.com/watch?v=${youtubeId}` : "");
-    const license = getStr("license", 160) || "YouTube Embed (Chính thức)";
-    const licenseUrl = getStr("license_url", 500) || "https://www.youtube.com/t/terms";
+    const rawSourceUrl = getStr("source_url", 500);
+    const sourceUrl = sourceType === "youtube"
+      ? (rawSourceUrl || (youtubeId ? `https://www.youtube.com/watch?v=${youtubeId}` : ""))
+      : rawSourceUrl;
+    const license = getStr("license", 160);
+    const licenseUrl = getStr("license_url", 500);
     const attribution = getStr("attribution", 500);
     const aiDeclaration = getStr("ai_declaration", 500);
     const description = getStr("description", 1000);
@@ -197,19 +201,37 @@ export async function handleAdminRoutes(
     const albumId = Number(getStr("album_id", 12)) || null;
     const sourceId = Number(getStr("source_id", 12)) || null;
     const coverUrl = safeExternalUrl(getStr("cover_url", 500));
-    if (!youtubeId || extractYouTubeId(sourceUrl) !== youtubeId) return fail("Chỉ hỗ trợ liên kết hoặc mã video YouTube hợp lệ.");
-    if (!title || !artist || !attribution || !aiDeclaration) return fail("Vui lòng điền tên bài hát, nghệ sĩ, ghi công và khai báo AI.");
-    if (!isHttpsUrl(sourceUrl) || !isHttpsUrl(licenseUrl)) return fail("URL nguồn và URL giấy phép phải bắt đầu bằng https://");
-    if (await db.prepare("SELECT 1 FROM songs WHERE checksum=?").bind(`yt_${youtubeId}`).first()) return fail("Video YouTube này đã tồn tại trong thư viện", 409);
+
+    if (sourceType === "youtube" && (!youtubeId || extractYouTubeId(sourceUrl) !== youtubeId)) {
+      return fail("Chỉ hỗ trợ liên kết hoặc mã video YouTube hợp lệ.");
+    }
+    if (sourceType === "audio" && extractYouTubeId(sourceUrl)) {
+      return fail("Nguồn Audio phải là URL luồng âm thanh trực tiếp, không phải liên kết YouTube.");
+    }
+    if (!title || !artist || !attribution || !aiDeclaration || !license || !licenseUrl) {
+      return fail("Vui lòng điền tên bài hát, nghệ sĩ, giấy phép, ghi công và khai báo AI.");
+    }
+    if (!isHttpsUrl(sourceUrl) || !isHttpsUrl(licenseUrl)) {
+      return fail("URL nguồn và URL giấy phép phải bắt đầu bằng https://");
+    }
+    if (await db.prepare("SELECT 1 FROM songs WHERE source_url=? AND source_type=?").bind(sourceUrl, sourceType).first()) {
+      return fail("Nguồn phát này đã tồn tại trong thư viện", 409);
+    }
+
     const artistId = await ensureArtistId(db, artist);
     for (const name of genreNames) await ensureGenre(db, name);
     const search = fold(`${title} ${artist} ${genreNames.join(" ")} ${description}`);
-    const r = await db.prepare(`INSERT INTO songs(title,artist,genre,source_url,license,license_url,attribution,ai_declaration,search,r2_key,checksum,mime,size,artist_id,album_id,source_id,duration,description,cover_key,source_type,youtube_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(title,artist,genre,sourceUrl,license,licenseUrl,attribution,aiDeclaration,search,`yt_${youtubeId}`,`yt_${youtubeId}`,"video/youtube",0,artistId,albumId,sourceId,duration,description,coverUrl,"youtube",youtubeId).run();
+    const checksum = sourceType === "youtube" ? `yt_${youtubeId}` : `audio_${sourceUrl}`;
+    const mime = sourceType === "youtube" ? "video/youtube" : "audio/mpeg";
+    const r2Key = sourceType === "youtube" ? `yt_${youtubeId}` : "";
+    const r = await db.prepare(`INSERT INTO songs(title,artist,genre,source_url,license,license_url,attribution,ai_declaration,search,r2_key,checksum,mime,size,artist_id,album_id,source_id,duration,description,cover_key,source_type,youtube_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(title,artist,genre,sourceUrl,license,licenseUrl,attribution,aiDeclaration,search,r2Key,checksum,mime,0,artistId,albumId,sourceId,duration,description,coverUrl,sourceType,youtubeId).run();
     for (const name of genreNames) {
       const g = await db.prepare("SELECT id FROM genres WHERE name=?").bind(name).first<{id:number}>();
       if (g) await db.prepare("INSERT OR IGNORE INTO song_genres(song_id,genre_id) VALUES(?,?)").bind(r.meta.last_row_id,g.id).run();
     }
-    await logAudit(db, me, "song.add_youtube", "song", r.meta.last_row_id, `Thêm video YouTube: ${title} — ${artist}`);
+    const action = sourceType === "youtube" ? "song.add_youtube" : "song.add_audio";
+    await logAudit(db, me, action, "song", r.meta.last_row_id, `Thêm ${sourceType === "youtube" ? "video YouTube" : "nguồn Audio"}: ${title} — ${artist}`);
     return json({ ok: true, id: r.meta.last_row_id }, 201);
   }
   // SONG UPDATE / DELETE
