@@ -147,7 +147,7 @@ export async function viewIngestion({ body, actionSlot }) {
   body.replaceChildren(
     h("div", { class: "surface-card", style: "margin-bottom:16px" },
       h("h2", { style: "font-size:17px;margin-bottom:8px", text: "Cập nhật kho nhạc tự động" }),
-      h("p", { style: "font-size:13px;color:var(--ink-secondary);line-height:1.6", text: "Hệ thống kiểm tra feed công khai của các kênh YouTube đã đăng ký. Video mới chỉ được đưa vào hàng chờ; không tự xuất bản, không tải audio/video và không bỏ qua kiểm duyệt quyền sử dụng. Cron chạy 4 lần/ngày khi Worker đã được triển khai." })
+      h("p", { style: "font-size:13px;color:var(--ink-secondary);line-height:1.6", text: "Hệ thống kiểm tra feed công khai của các kênh YouTube đã đăng ký. Khi cấu hình YOUTUBE_API_KEY, hệ thống phân trang để quét kho video công khai cũ và mới, chỉ nhận video được YouTube xác nhận cho phép nhúng; không có khóa API thì chỉ nhận feed gần đây và cần xác minh nhúng thủ công. Video luôn vào hàng chờ, không tự xuất bản. Cron chạy 4 lần/ngày sau khi Worker được triển khai." })
     ),
     addForm,
     h("section", { style: "margin-bottom:24px" }, h("h2", { style: "font-size:17px;margin-bottom:12px", text: "Kênh đang theo dõi" }), feedHost),
