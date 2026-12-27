@@ -45,6 +45,7 @@ interface Env {
   R2?: R2Bucket;
   ADMIN_SETUP_CODE?: string;
   GOOGLE_CLIENT_ID?: string;
+  YOUTUBE_API_KEY?: string;
 }
 
 type User = {
