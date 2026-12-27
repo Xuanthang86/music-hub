@@ -98,6 +98,9 @@ Nếu không cấu hình khóa API, hệ thống chỉ dùng YouTube Atom feed c
 - HIEUTHUHAI Official Artist Channel.
 - Phương Mỹ Chi Official Artist Channel.
 - Trúc Nhân Official Artist Channel.
+- Warner Music Vietnam.
+- VIEENT Music.
+- Universal Music Vietnam.
 
 Các kênh khởi tạo là điểm bắt đầu, không phải toàn bộ hệ sinh thái. Có thể thêm kênh nghệ sĩ/hãng phát hành khác tại Admin → Cập nhật kho nhạc, sau khi kiểm tra đúng Channel ID và nguồn sở hữu. Nội dung của kênh có thể gồm vlog, hậu trường hoặc nội dung không phải ca khúc; quản trị viên phải lọc trước khi nhập.
 
