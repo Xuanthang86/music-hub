@@ -45,6 +45,8 @@ export async function ensureCatalogIngestionSchema(db: D1Database): Promise<void
   const initialSources = [
     ["Sơn Tùng M-TP Official Artist Channel","https://www.youtube.com/channel/UClyA28-01x4z60eWQ2kiNbA"],
     ["HIEUTHUHAI Official Artist Channel","https://www.youtube.com/channel/UCe8b9jSSD-bNabF4hkNN5PQ"],
+    ["Phương Mỹ Chi Official Artist Channel","https://www.youtube.com/channel/UCGRIV5jOtKyAibhjBdIndZQ"],
+    ["Trúc Nhân Official Artist Channel","https://www.youtube.com/channel/UC9c3qUdRWmMic4-5yTjvCNA"],
     ["ZuongZero Entertainment — Official Publisher","https://www.youtube.com/@zuongzeroentertainment"]
   ];
   for (const [name,website] of initialSources) {
@@ -55,11 +57,15 @@ export async function ensureCatalogIngestionSchema(db: D1Database): Promise<void
   }
   const feedSeeds = [
     ["Sơn Tùng M-TP Official","UClyA28-01x4z60eWQ2kiNbA","Nhạc Việt Nam"],
-    ["HIEUTHUHAI","UCe8b9jSSD-bNabF4hkNN5PQ","Rap Việt"]
+    ["HIEUTHUHAI","UCe8b9jSSD-bNabF4hkNN5PQ","Rap Việt"],
+    ["Phương Mỹ Chi","UCGRIV5jOtKyAibhjBdIndZQ","Nhạc Việt Nam"],
+    ["Trúc Nhân","UC9c3qUdRWmMic4-5yTjvCNA","Nhạc Tết"]
   ];
   for (const [channelName,channelId,genre] of feedSeeds) {
     const source = await db.prepare("SELECT id FROM sources WHERE name=?").bind(
-      channelName === "Sơn Tùng M-TP Official" ? initialSources[0][0] : initialSources[1][0]
+      channelName === "Sơn Tùng M-TP Official" ? initialSources[0][0] :
+      channelName === "HIEUTHUHAI" ? initialSources[1][0] :
+      channelName === "Phương Mỹ Chi" ? initialSources[2][0] : initialSources[3][0]
     ).first<{id:number}>();
     if (!source) continue;
     const feedUrl = YOUTUBE_FEED_PREFIX + channelId;
