@@ -136,14 +136,14 @@ export function safeUrl(raw) {
 
 export function artworkUrl(item, fallback = "/assets/artwork-acoustic.jpg") {
   if (!item) return fallback;
-  if (item.cover_key) return `/api/media/${item.cover_key}`;
-  if (item.album_cover_key) return `/api/media/${item.album_cover_key}`;
-  if (item.avatar_key) return `/api/media/${item.avatar_key}`;
-  const ext = safeUrl(item.cover_url || item.album_cover_url || item.avatar_url || "");
-  if (ext) return ext;
-  if (item.source_type === "youtube" && /^[a-zA-Z0-9_-]{11}$/.test(item.youtube_id || "")) {
-    return `https://i.ytimg.com/vi/${item.youtube_id}/hqdefault.jpg`;
+  const external = safeUrl(item.cover_url || item.album_cover_url || item.avatar_url || "");
+  if (external) return external;
+  for (const key of [item.cover_key, item.album_cover_key, item.avatar_key]) {
+    if (!key) continue;
+    if (/^https:\/\//i.test(key)) return safeUrl(key) || fallback;
+    return `/api/media/${encodeURIComponent(key)}`;
   }
+  if (item.source_type === "youtube" && /^[a-zA-Z0-9_-]{11}$/.test(item.youtube_id || "")) return `https://i.ytimg.com/vi/${item.youtube_id}/hqdefault.jpg`;
   return fallback;
 }
 
