@@ -21,12 +21,24 @@ export async function ensureCatalogIngestionSchema(db: D1Database): Promise<void
     song_id INTEGER REFERENCES songs(id) ON DELETE SET NULL,
     discovered_at TEXT DEFAULT CURRENT_TIMESTAMP, reviewed_at TEXT
   )`).run();
-  try { await db.prepare("ALTER TABLE source_feeds ADD COLUMN uploads_playlist_id TEXT NOT NULL DEFAULT ''").run(); } catch { /* exists */ }
-  try { await db.prepare("ALTER TABLE source_feeds ADD COLUMN next_page_token TEXT NOT NULL DEFAULT ''").run(); } catch { /* exists */ }
-  try { await db.prepare("ALTER TABLE catalog_candidates ADD COLUMN embed_status TEXT NOT NULL DEFAULT 'unknown'").run(); } catch { /* exists */ }
+  const feedColumns = await db.prepare("PRAGMA table_info(source_feeds)").all<{name:string}>();
+  if (!feedColumns.results.some((column) => column.name === "uploads_playlist_id")) {
+    await db.prepare("ALTER TABLE source_feeds ADD COLUMN uploads_playlist_id TEXT NOT NULL DEFAULT ''").run();
+  }
+  if (!feedColumns.results.some((column) => column.name === "next_page_token")) {
+    await db.prepare("ALTER TABLE source_feeds ADD COLUMN next_page_token TEXT NOT NULL DEFAULT ''").run();
+  }
+  const candidateColumns = await db.prepare("PRAGMA table_info(catalog_candidates)").all<{name:string}>();
+  if (!candidateColumns.results.some((column) => column.name === "embed_status")) {
+    await db.prepare("ALTER TABLE catalog_candidates ADD COLUMN embed_status TEXT NOT NULL DEFAULT 'unknown'").run();
+  }
   await db.prepare("CREATE INDEX IF NOT EXISTS source_feeds_enabled_idx ON source_feeds(enabled,id)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS catalog_candidates_status_idx ON catalog_candidates(status,discovered_at DESC)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS catalog_candidates_source_idx ON catalog_candidates(source_id,discovered_at DESC)").run();
+
+  const bootstrap = await db.prepare("SELECT value FROM settings WHERE key='catalog_ingestion_bootstrap_v2'").first<{value:string}>();
+  if (bootstrap?.value === "1") return;
+
   const defaults = [
     ["Nhạc Việt Nam","nhac-viet-nam","Ca khúc Việt Nam từ các nguồn được phép nhúng"],
     ["Nhạc xuân","nhac-xuan","Ca khúc mùa xuân và không khí năm mới"],
@@ -56,7 +68,6 @@ export async function ensureCatalogIngestionSchema(db: D1Database): Promise<void
     await db.prepare("INSERT OR IGNORE INTO genres(name,slug,description) VALUES(?,?,?)").bind(name,slug,description).run();
   }
 
-  // Initial, verifiable Official Artist Channel feeds. New videos still enter review only.
   const initialSources = [
     ["Sơn Tùng M-TP Official Artist Channel","https://www.youtube.com/channel/UClyA28-01x4z60eWQ2kiNbA"],
     ["HIEUTHUHAI Official Artist Channel","https://www.youtube.com/channel/UCe8b9jSSD-bNabF4hkNN5PQ"],
@@ -65,41 +76,31 @@ export async function ensureCatalogIngestionSchema(db: D1Database): Promise<void
     ["ZuongZero Entertainment — Official Publisher","https://www.youtube.com/@zuongzeroentertainment"]
   ];
   for (const [name,website] of initialSources) {
-    await db.prepare(
-      "INSERT OR IGNORE INTO sources(name,website_url,default_license,default_license_url,verification_notes,trusted) VALUES(?,?,?,?,?,1)"
-    ).bind(name,website,"YouTube official embed — quyền cần xác minh theo từng video","https://www.youtube.com/t/terms",
-      "Nguồn/kênh chính thức được đăng ký để phát hiện metadata. Không mặc định cấp quyền khai thác; từng video phải được kiểm duyệt trước khi xuất bản.").run();
-  }
-  const feedSeeds = [
-    ["Sơn Tùng M-TP Official","UClyA28-01x4z60eWQ2kiNbA","Nhạc Việt Nam"],
-    ["HIEUTHUHAI","UCe8b9jSSD-bNabF4hkNN5PQ","Rap Việt"],
-    ["Phương Mỹ Chi","UCGRIV5jOtKyAibhjBdIndZQ","Nhạc Việt Nam"],
-    ["Trúc Nhân","UC9c3qUdRWmMic4-5yTjvCNA","Nhạc Việt Nam"]
-  ];
-  for (const [channelName,channelId,genre] of feedSeeds) {
-    const source = await db.prepare("SELECT id FROM sources WHERE name=?").bind(
-      channelName === "Sơn Tùng M-TP Official" ? initialSources[0][0] :
-      channelName === "HIEUTHUHAI" ? initialSources[1][0] :
-      channelName === "Phương Mỹ Chi" ? initialSources[2][0] : initialSources[3][0]
-    ).first<{id:number}>();
-    if (!source) continue;
-    const feedUrl = YOUTUBE_FEED_PREFIX + channelId;
-    await db.prepare(
-      "INSERT OR IGNORE INTO source_feeds(source_id,channel_name,channel_id,feed_url,genre,enabled) VALUES(?,?,?,?,?,1)"
-    ).bind(source.id,channelName,channelId,feedUrl,genre).run();
+    await db.prepare("INSERT OR IGNORE INTO sources(name,website_url,default_license,default_license_url,verification_notes,trusted) VALUES(?,?,?,?,?,1)")
+      .bind(name,website,"YouTube official embed — quyền cần xác minh theo từng video","https://www.youtube.com/t/terms",
+        "Nguồn/kênh chính thức để phát hiện metadata; từng video phải được kiểm duyệt quyền trước khi xuất bản.").run();
   }
 
-  // Explicitly requested hot-trend song; held for manual rights review.
-  const publisher = await db.prepare(
-    "SELECT id FROM sources WHERE name=?"
-  ).bind("ZuongZero Entertainment — Official Publisher").first<{id:number}>();
+  const feedSeeds = [
+    ["Sơn Tùng M-TP Official","UClyA28-01x4z60eWQ2kiNbA","Nhạc Việt Nam",0],
+    ["HIEUTHUHAI","UCe8b9jSSD-bNabF4hkNN5PQ","Rap Việt",1],
+    ["Phương Mỹ Chi","UCGRIV5jOtKyAibhjBdIndZQ","Nhạc Việt Nam",2],
+    ["Trúc Nhân","UC9c3qUdRWmMic4-5yTjvCNA","Nhạc Việt Nam",3]
+  ];
+  for (const [channelName,channelId,genre,sourceIndex] of feedSeeds) {
+    const source = await db.prepare("SELECT id FROM sources WHERE name=?").bind(initialSources[sourceIndex][0]).first<{id:number}>();
+    if (!source) continue;
+    const feedUrl = YOUTUBE_FEED_PREFIX + channelId;
+    await db.prepare("INSERT OR IGNORE INTO source_feeds(source_id,channel_name,channel_id,feed_url,genre,enabled) VALUES(?,?,?,?,?,1)")
+      .bind(source.id,channelName,channelId,feedUrl,genre).run();
+  }
+
+  const publisher = await db.prepare("SELECT id FROM sources WHERE name=?")
+    .bind("ZuongZero Entertainment — Official Publisher").first<{id:number}>();
   if (publisher) {
-    await db.prepare(
-      `INSERT OR IGNORE INTO catalog_candidates
-       (external_id,source_id,title,artist,channel_name,genre,source_url,external_published_at)
-       VALUES(?,?,?,?,?,?,?,?)`
-    ).bind("GyZQVegGqD0",publisher.id,"Thành Đô","GUrbane","ZuongZero Entertainment",
-      "Hot trend","https://www.youtube.com/watch?v=GyZQVegGqD0","2025-10-10").run();
+    await db.prepare("INSERT OR IGNORE INTO catalog_candidates (external_id,source_id,title,artist,channel_name,genre,source_url,external_published_at) VALUES(?,?,?,?,?,?,?,?)")
+      .bind("GyZQVegGqD0",publisher.id,"Thành Đô","GUrbane","ZuongZero Entertainment","Hot trend",
+        "https://www.youtube.com/watch?v=GyZQVegGqD0","2025-10-10").run();
   }
 
   const trucNhanSource = await db.prepare("SELECT id FROM sources WHERE name=?")
@@ -111,12 +112,13 @@ export async function ensureCatalogIngestionSchema(db: D1Database): Promise<void
       ["YtH1P4X-8_o","Tết Nhớ Tới Già","Trúc Nhân, HIEUTHUHAI, Bùi Công Nam","2022-12-28"]
     ];
     for (const [videoId,title,artist,publishedAt] of tetCandidates) {
-      await db.prepare(
-        "INSERT OR IGNORE INTO catalog_candidates (external_id,source_id,title,artist,channel_name,genre,source_url,external_published_at) VALUES(?,?,?,?,?,?,?,?)"
-      ).bind(videoId,trucNhanSource.id,title,artist,"Trúc Nhân Official Artist Channel","Nhạc Tết",
-        "https://www.youtube.com/watch?v="+videoId,publishedAt).run();
+      await db.prepare("INSERT OR IGNORE INTO catalog_candidates (external_id,source_id,title,artist,channel_name,genre,source_url,external_published_at) VALUES(?,?,?,?,?,?,?,?)")
+        .bind(videoId,trucNhanSource.id,title,artist,"Trúc Nhân Official Artist Channel","Nhạc Tết",
+          "https://www.youtube.com/watch?v="+videoId,publishedAt).run();
     }
   }
+  await db.prepare("INSERT OR REPLACE INTO settings(key,value,description) VALUES(?,?,?)")
+    .bind("catalog_ingestion_bootstrap_v2","1","Danh mục nguồn, feed và thể loại khởi tạo cho hệ thống đồng bộ liên tục.").run();
 }
 
 function decodeXml(value: string): string {
