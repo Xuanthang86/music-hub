@@ -186,6 +186,7 @@ export async function handleAdminRoutes(
     const title = getStr("title", 200);
     const artist = getStr("artist", 120);
     const genre = getStr("genre", 80);
+    const genreNames = [...new Set((getStr("genres", 500) || genre).split(",").map((v) => v.trim().slice(0, 80)).filter(Boolean))];
     const sourceUrl = getStr("source_url", 500) || (youtubeId ? `https://www.youtube.com/watch?v=${youtubeId}` : "");
     const license = getStr("license", 160) || "YouTube Embed (Chính thức)";
     const licenseUrl = getStr("license_url", 500) || "https://www.youtube.com/t/terms";
@@ -201,9 +202,13 @@ export async function handleAdminRoutes(
     if (!isHttpsUrl(sourceUrl) || !isHttpsUrl(licenseUrl)) return fail("URL nguồn và URL giấy phép phải bắt đầu bằng https://");
     if (await db.prepare("SELECT 1 FROM songs WHERE checksum=?").bind(`yt_${youtubeId}`).first()) return fail("Video YouTube này đã tồn tại trong thư viện", 409);
     const artistId = await ensureArtistId(db, artist);
-    if (genre) await ensureGenre(db, genre);
-    const search = fold(`${title} ${artist} ${genre} ${description}`);
+    for (const name of genreNames) await ensureGenre(db, name);
+    const search = fold(`${title} ${artist} ${genreNames.join(" ")} ${description}`);
     const r = await db.prepare(`INSERT INTO songs(title,artist,genre,source_url,license,license_url,attribution,ai_declaration,search,r2_key,checksum,mime,size,artist_id,album_id,source_id,duration,description,cover_key,source_type,youtube_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(title,artist,genre,sourceUrl,license,licenseUrl,attribution,aiDeclaration,search,`yt_${youtubeId}`,`yt_${youtubeId}`,"video/youtube",0,artistId,albumId,sourceId,duration,description,coverUrl,"youtube",youtubeId).run();
+    for (const name of genreNames) {
+      const g = await db.prepare("SELECT id FROM genres WHERE name=?").bind(name).first<{id:number}>();
+      if (g) await db.prepare("INSERT OR IGNORE INTO song_genres(song_id,genre_id) VALUES(?,?)").bind(r.meta.last_row_id,g.id).run();
+    }
     await logAudit(db, me, "song.add_youtube", "song", r.meta.last_row_id, `Thêm video YouTube: ${title} — ${artist}`);
     return json({ ok: true, id: r.meta.last_row_id }, 201);
   }
@@ -245,6 +250,7 @@ export async function handleAdminRoutes(
     const title = (fields.title ?? "").slice(0, 200);
     const artist = (fields.artist ?? "").slice(0, 120);
     const genre = (fields.genre ?? "").slice(0, 80);
+    const genreNames = [...new Set((fields.genres || genre).split(",").map((v) => v.trim().slice(0, 80)).filter(Boolean))];
     const sourceUrl = (fields.source_url ?? "").slice(0, 500);
     const license = (fields.license ?? "").slice(0, 160);
     const licenseUrl = (fields.license_url ?? "").slice(0, 500);
@@ -266,8 +272,8 @@ export async function handleAdminRoutes(
     const coverKey = fields.remove_cover === "1" ? "" : safeExternalUrl(fields.cover_url ?? "") || existing.cover_key || "";
 
     const artistId = await ensureArtistId(db, artist);
-    if (genre) await ensureGenre(db, genre);
-    const search = fold(`${title} ${artist} ${genre} ${description}`);
+    for (const name of genreNames) await ensureGenre(db, name);
+    const search = fold(`${title} ${artist} ${genreNames.join(" ")} ${description}`);
 
     const youtubeId = extractYouTubeId(fields.youtube_id ?? fields.source_url ?? "");
     if (!youtubeId) return fail("Bài hát cũ cần được cập nhật bằng liên kết YouTube hợp lệ để tiếp tục phát khi không có R2.");
@@ -302,6 +308,11 @@ export async function handleAdminRoutes(
       )
       .run();
 
+    await db.prepare("DELETE FROM song_genres WHERE song_id=?").bind(id).run();
+    for (const name of genreNames) {
+      const g = await db.prepare("SELECT id FROM genres WHERE name=?").bind(name).first<{id:number}>();
+      if (g) await db.prepare("INSERT OR IGNORE INTO song_genres(song_id,genre_id) VALUES(?,?)").bind(id,g.id).run();
+    }
     await logAudit(db, me, "song.update", "song", id, `Cập nhật metadata bài hát: ${title}`);
     return json({ ok: true });
   }
@@ -468,7 +479,7 @@ export async function handleAdminRoutes(
   if (sub === "genres" && method === "GET") {
     const rows = await db
       .prepare(
-        `SELECT g.*, (SELECT COUNT(*) FROM songs s WHERE s.genre=g.name) AS song_count
+        `SELECT g.*, (SELECT COUNT(DISTINCT sg.song_id) FROM song_genres sg WHERE sg.genre_id=g.id) AS song_count
          FROM genres g ORDER BY g.name ASC`
       )
       .all();
