@@ -8,6 +8,7 @@ export const ADMIN_SECTIONS = [
   ["albums", "Album"],
   ["genres", "Thể loại"],
   ["sources", "Nguồn nhạc"],
+  ["ingestion", "Cập nhật kho nhạc"],
   ["users", "Người dùng"],
   ["audit", "Nhật ký hệ thống"],
   ["settings", "Cấu hình hệ thống"],
