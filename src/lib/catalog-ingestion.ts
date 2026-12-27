@@ -5,6 +5,7 @@ export async function ensureCatalogIngestionSchema(db: D1Database): Promise<void
     id INTEGER PRIMARY KEY, source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
     channel_name TEXT NOT NULL, channel_id TEXT NOT NULL, feed_url TEXT NOT NULL UNIQUE,
     genre TEXT NOT NULL DEFAULT 'Nhạc Việt Nam', enabled INTEGER NOT NULL DEFAULT 0,
+    uploads_playlist_id TEXT NOT NULL DEFAULT '', next_page_token TEXT NOT NULL DEFAULT '',
     last_checked_at TEXT, last_error TEXT NOT NULL DEFAULT '',
     created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP
   )`).run();
@@ -19,6 +20,8 @@ export async function ensureCatalogIngestionSchema(db: D1Database): Promise<void
     song_id INTEGER REFERENCES songs(id) ON DELETE SET NULL,
     discovered_at TEXT DEFAULT CURRENT_TIMESTAMP, reviewed_at TEXT
   )`).run();
+  try { await db.prepare("ALTER TABLE source_feeds ADD COLUMN uploads_playlist_id TEXT NOT NULL DEFAULT ''").run(); } catch { /* exists */ }
+  try { await db.prepare("ALTER TABLE source_feeds ADD COLUMN next_page_token TEXT NOT NULL DEFAULT ''").run(); } catch { /* exists */ }
   await db.prepare("CREATE INDEX IF NOT EXISTS source_feeds_enabled_idx ON source_feeds(enabled,id)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS catalog_candidates_status_idx ON catalog_candidates(status,discovered_at DESC)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS catalog_candidates_source_idx ON catalog_candidates(source_id,discovered_at DESC)").run();
@@ -110,15 +113,15 @@ function extractEntries(xml: string): Array<{
   });
 }
 
-export async function runCatalogIngestion(db: D1Database): Promise<{
+export async function runCatalogIngestion(db: D1Database, apiKey = ""): Promise<{
   feeds_checked: number; candidates_added: number; errors: number;
 }> {
   await ensureCatalogIngestionSchema(db);
   const feeds = await db.prepare(
-    "SELECT id,source_id,channel_name,channel_id,feed_url,genre FROM source_feeds WHERE enabled=1 ORDER BY id ASC LIMIT 25"
+    "SELECT id,source_id,channel_name,channel_id,feed_url,genre,uploads_playlist_id,next_page_token FROM source_feeds WHERE enabled=1 ORDER BY id ASC LIMIT 25"
   ).all<{
     id: number; source_id: number; channel_name: string; channel_id: string;
-    feed_url: string; genre: string;
+    feed_url: string; genre: string; uploads_playlist_id: string; next_page_token: string;
   }>();
 
   let checked = 0;
@@ -134,32 +137,50 @@ export async function runCatalogIngestion(db: D1Database): Promise<{
         throw new Error("Feed URL hoặc Channel ID không hợp lệ");
       }
 
-      const response = await fetch(feed.feed_url, {
-        headers: { Accept: "application/atom+xml, application/xml, text/xml" },
-        signal: AbortSignal.timeout(8000),
-      });
-      if (!response.ok) throw new Error("YouTube feed trả về HTTP " + response.status);
-      const xml = await response.text();
-      if (xml.length > 1024 * 1024) throw new Error("Feed vượt giới hạn 1 MB");
-      const entries = extractEntries(xml);
-
+      let entries: Array<{id:string;title:string;artist:string;published:string;thumbnail:string}> = [];
+      let nextPageToken = feed.next_page_token || "";
+      let uploadsPlaylistId = feed.uploads_playlist_id || "";
+      if (apiKey) {
+        if (!uploadsPlaylistId) {
+          const channelResponse = await fetch("https://www.googleapis.com/youtube/v3/channels?part=contentDetails&id=" + encodeURIComponent(feed.channel_id) + "&key=" + encodeURIComponent(apiKey), { signal: AbortSignal.timeout(8000) });
+          if (!channelResponse.ok) throw new Error("YouTube Data API channels.list HTTP " + channelResponse.status);
+          const channelData = await channelResponse.json() as { items?: Array<{contentDetails?:{relatedPlaylists?:{uploads?:string}}}> };
+          uploadsPlaylistId = channelData.items?.[0]?.contentDetails?.relatedPlaylists?.uploads || "";
+          if (!uploadsPlaylistId) throw new Error("Không tìm thấy uploads playlist của kênh");
+          await db.prepare("UPDATE source_feeds SET uploads_playlist_id=? WHERE id=?").bind(uploadsPlaylistId,feed.id).run();
+        }
+        // Backfill up to 150 public uploads per feed and run.
+        for (let page = 0; page < 3; page++) {
+          const query = new URLSearchParams({ part:"snippet,contentDetails", playlistId:uploadsPlaylistId, maxResults:"50", key:apiKey });
+          if (nextPageToken) query.set("pageToken",nextPageToken);
+          const response = await fetch("https://www.googleapis.com/youtube/v3/playlistItems?" + query.toString(), { signal: AbortSignal.timeout(8000) });
+          if (!response.ok) throw new Error("YouTube Data API playlistItems.list HTTP " + response.status);
+          const data = await response.json() as { items?: Array<{snippet?:{title?:string;channelTitle?:string;publishedAt?:string;thumbnails?:{high?:{url?:string};medium?:{url?:string}}};contentDetails?:{videoId?:string}}>; nextPageToken?:string };
+          for (const row of data.items || []) {
+            const id = row.contentDetails?.videoId || "";
+            const title = row.snippet?.title || "";
+            if (!/^[A-Za-z0-9_-]{11}$/.test(id) || !title || title === "Deleted video" || title === "Private video") continue;
+            entries.push({ id, title:title.slice(0,200), artist:(row.snippet?.channelTitle || feed.channel_name).slice(0,120), published:(row.snippet?.publishedAt || "").slice(0,40), thumbnail:row.snippet?.thumbnails?.high?.url || row.snippet?.thumbnails?.medium?.url || "" });
+          }
+          nextPageToken = data.nextPageToken || "";
+          if (!nextPageToken) break;
+        }
+      } else {
+        const response = await fetch(feed.feed_url, { headers:{Accept:"application/atom+xml, application/xml, text/xml"}, signal:AbortSignal.timeout(8000) });
+        if (!response.ok) throw new Error("YouTube feed trả về HTTP " + response.status);
+        const xml = await response.text();
+        if (xml.length > 1024 * 1024) throw new Error("Feed vượt giới hạn 1 MB");
+        entries = extractEntries(xml);
+      }
       for (const item of entries) {
         const sourceUrl = "https://www.youtube.com/watch?v=" + item.id;
-        const result = await db.prepare(
-          `INSERT OR IGNORE INTO catalog_candidates
-           (external_id,source_id,feed_id,title,artist,channel_name,genre,source_url,thumbnail_url,external_published_at)
-           VALUES(?,?,?,?,?,?,?,?,?,?)`
-        ).bind(
-          item.id, feed.source_id, feed.id, item.title,
-          item.artist || feed.channel_name, feed.channel_name, feed.genre || "Nhạc Việt Nam",
-          sourceUrl, item.thumbnail, item.published || null
-        ).run();
+        const result = await db.prepare("INSERT OR IGNORE INTO catalog_candidates (external_id,source_id,feed_id,title,artist,channel_name,genre,source_url,thumbnail_url,external_published_at) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(item.id,feed.source_id,feed.id,item.title,item.artist || feed.channel_name,feed.channel_name,feed.genre || "Nhạc Việt Nam",sourceUrl,item.thumbnail,item.published || null).run();
         added += result.meta.changes || 0;
       }
 
       await db.prepare(
-        "UPDATE source_feeds SET last_checked_at=CURRENT_TIMESTAMP,last_error='',updated_at=CURRENT_TIMESTAMP WHERE id=?"
-      ).bind(feed.id).run();
+        "UPDATE source_feeds SET next_page_token=?,last_checked_at=CURRENT_TIMESTAMP,last_error='',updated_at=CURRENT_TIMESTAMP WHERE id=?"
+      ).bind(nextPageToken,feed.id).run();
     } catch (error) {
       errors += 1;
       const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
