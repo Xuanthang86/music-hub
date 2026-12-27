@@ -421,7 +421,7 @@ export async function renderGenres(container) {
       h(
         "div",
         { class: "page-head" },
-        h("div", null, h("h1", { class: "page-title", text: "Thể loại" }), h("p", { class: "page-subtitle", text: "Chọn thể loại để lọc nhanh các bản nhạc tương ứng trong thư viện." }))
+        h("div", null, h("h1", { class: "page-title", text: "Thể loại" }), h("p", { class: "page-subtitle", text: "Chọn thể loại để lọc nhanh các bản nhạc tương ứng. Một bài hát có thể xuất hiện ở nhiều thể loại." }))
       ),
       items.length
         ? h(
