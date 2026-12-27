@@ -376,10 +376,11 @@ export async function handlePublicRoutes(
   const audio = path.match(/^audio\/(\d+)$/);
   if (audio && (method === "GET" || method === "HEAD")) {
     const s = await db
-      .prepare("SELECT r2_key,mime,size,published FROM songs WHERE id=?")
+      .prepare("SELECT r2_key,mime,size,published,source_type FROM songs WHERE id=?")
       .bind(Number(audio[1]))
-      .first<{ r2_key: string; mime: string; size: number; published: number }>();
+      .first<{ r2_key: string; mime: string; size: number; published: number; source_type?: string }>();
     if (!s || (!s.published && me?.role !== "admin")) return fail("Không tìm thấy", 404);
+    if (s.source_type === "youtube") return fail("Bài hát này phát bằng trình phát nhúng YouTube", 400);
     if (!s.size || s.size <= 0) return fail("File âm thanh không hợp lệ", 404);
     const range = req.headers.get("Range")?.match(/^bytes=(\d+)-(\d*)$/);
     const start = range ? Number(range[1]) : 0;

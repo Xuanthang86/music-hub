@@ -18,6 +18,8 @@ function compactSong(s) {
     artist: String(s.artist || ""),
     genre: String(s.genre || ""),
     duration: Number(s.duration) || 0,
+    source_type: s.source_type === "youtube" ? "youtube" : "audio",
+    youtube_id: String(s.youtube_id || ""),
     album_title: String(s.album_title || ""),
     cover_key: String(s.cover_key || ""),
     album_cover_key: String(s.album_cover_key || ""),
@@ -33,6 +35,28 @@ function readSavedQueue() {
   } catch {
     return [];
   }
+}
+
+let ytApiPromise = null;
+function loadYouTubeApi() {
+  if (window.YT?.Player) return Promise.resolve(window.YT);
+  if (ytApiPromise) return ytApiPromise;
+  ytApiPromise = new Promise((resolve, reject) => {
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      if (typeof prev === "function") prev();
+      resolve(window.YT);
+    };
+    const sc = document.createElement("script");
+    sc.src = "https://www.youtube.com/iframe_api";
+    sc.async = true;
+    sc.onerror = () => {
+      ytApiPromise = null;
+      reject(new Error("YT_API_LOAD_FAILED"));
+    };
+    document.head.appendChild(sc);
+  });
+  return ytApiPromise;
 }
 
 export function createPlayer(app) {
@@ -53,6 +77,35 @@ export function createPlayer(app) {
   const btnSleep = document.getElementById("btn-sleep");
   const btnQueue = document.getElementById("btn-queue");
 
+  // Official inline YouTube IFrame stage (stays visible on platform so users never leave Music Hub)
+  const ytTitleEl = h("div", { class: "yt-stage-title", text: "YouTube chính thức" });
+  const ytToggleBtn = h("button", {
+    class: "yt-stage-btn",
+    type: "button",
+    "aria-label": "Thu gọn khung video",
+    title: "Thu gọn / Mở rộng",
+    text: "Thu gọn",
+  });
+  const ytCloseBtn = h("button", {
+    class: "yt-stage-btn",
+    type: "button",
+    "aria-label": "Đóng trình phát video",
+    title: "Đóng",
+  }, icon("close"));
+  const ytMount = h("div", { id: "yt-player-mount" });
+  const ytStage = h(
+    "div",
+    { class: "yt-stage", hidden: true, role: "region", "aria-label": "Trình phát video YouTube chính thức" },
+    h(
+      "div",
+      { class: "yt-stage-head" },
+      ytTitleEl,
+      h("div", { class: "yt-stage-actions" }, ytToggleBtn, ytCloseBtn)
+    ),
+    h("div", { class: "yt-stage-frame" }, ytMount)
+  );
+  document.body.appendChild(ytStage);
+
   const savedQueue = readSavedQueue();
   const savedAt = Number(localStorage.getItem("mh_at") ?? "-1");
   const savedPos = Math.max(0, Number(localStorage.getItem("mh_pos") ?? "0") || 0);
@@ -70,12 +123,59 @@ export function createPlayer(app) {
     pendingRestorePos: savedPos,
     counted: false,
     seeking: false,
+    volume: Math.max(0, Math.min(1, Number(localStorage.getItem("mh_vol") ?? "0.9"))),
+    muted: false,
+    ytPlayer: null,
+    ytReady: false,
+    ytPendingId: "",
+    ytPendingStart: 0,
+    ytPendingAutoplay: false,
+    ytPlaying: false,
+    ytMinimized: false,
+    ytTick: null,
     listeners: new Set(),
   };
 
   if (!MODE_ORDER.includes(state.mode)) state.mode = "queue";
-  audio.volume = Math.max(0, Math.min(1, Number(localStorage.getItem("mh_vol") ?? "0.9")));
-  volEl.value = String(audio.volume);
+  audio.volume = state.volume;
+  volEl.value = String(state.volume);
+
+  ytToggleBtn.onclick = () => {
+    state.ytMinimized = !state.ytMinimized;
+    ytStage.classList.toggle("is-mini", state.ytMinimized);
+    ytToggleBtn.textContent = state.ytMinimized ? "Mở rộng" : "Thu gọn";
+    ytToggleBtn.setAttribute("aria-label", state.ytMinimized ? "Mở rộng khung video" : "Thu gọn khung video");
+  };
+  ytCloseBtn.onclick = () => {
+    stopYouTube(true);
+    updateIcons();
+  };
+
+  function currentSong() {
+    return state.at >= 0 ? state.queue[state.at] || null : null;
+  }
+
+  function isYouTubeSong(song = currentSong()) {
+    return Boolean(song && song.source_type === "youtube" && /^[a-zA-Z0-9_-]{11}$/.test(song.youtube_id || ""));
+  }
+
+  function isPlayingNow() {
+    return isYouTubeSong() ? state.ytPlaying : !audio.paused;
+  }
+
+  function activeTime() {
+    if (isYouTubeSong() && state.ytReady && state.ytPlayer?.getCurrentTime) {
+      return Number(state.ytPlayer.getCurrentTime()) || 0;
+    }
+    return Number(audio.currentTime) || 0;
+  }
+
+  function activeDuration() {
+    if (isYouTubeSong() && state.ytReady && state.ytPlayer?.getDuration) {
+      return Number(state.ytPlayer.getDuration()) || Number(currentSong()?.duration) || 0;
+    }
+    return Number(audio.duration) || Number(currentSong()?.duration) || 0;
+  }
 
   function saveQueueState() {
     try {
@@ -92,7 +192,7 @@ export function createPlayer(app) {
     if (!force && now - state.lastSavedAt < 4000) return;
     state.lastSavedAt = now;
     try {
-      const pos = Math.max(0, Math.floor(audio.currentTime || 0));
+      const pos = Math.max(0, Math.floor(activeTime()));
       localStorage.setItem("mh_pos", String(pos));
     } catch {
       // ignore storage quota errors
@@ -104,20 +204,17 @@ export function createPlayer(app) {
     for (const fn of state.listeners) fn(state);
   }
 
-  function currentSong() {
-    return state.at >= 0 ? state.queue[state.at] || null : null;
-  }
-
   function updateIcons() {
-    btnPlay.replaceChildren(icon(audio.paused ? "play" : "pause", true));
-    btnPlay.setAttribute("aria-label", audio.paused ? "Phát" : "Tạm dừng");
+    const playing = isPlayingNow();
+    btnPlay.replaceChildren(icon(playing ? "pause" : "play", true));
+    btnPlay.setAttribute("aria-label", playing ? "Tạm dừng" : "Phát");
     btnPrev.replaceChildren(icon("prev", true));
     btnNext.replaceChildren(icon("next", true));
     btnShuffle.replaceChildren(icon("shuffle"));
     btnMode.replaceChildren(icon(state.mode === "one" ? "repeatOne" : "repeat"));
     btnMode.title = `Chế độ: ${MODE_LABEL[state.mode]}`;
     btnMode.classList.toggle("is-active", state.mode === "all" || state.mode === "one");
-    btnMute.replaceChildren(icon(audio.muted || audio.volume === 0 ? "mute" : "volume"));
+    btnMute.replaceChildren(icon(state.muted || state.volume === 0 ? "mute" : "volume"));
     btnSleep.replaceChildren(icon("clock"));
     btnSleep.classList.toggle("is-active", Boolean(state.sleepMode));
     btnQueue.replaceChildren(icon("queue"));
@@ -125,13 +222,13 @@ export function createPlayer(app) {
 
   function updateMediaPosition() {
     if (!("mediaSession" in navigator) || typeof navigator.mediaSession.setPositionState !== "function") return;
-    const dur = Number(audio.duration);
-    const pos = Number(audio.currentTime);
+    const dur = activeDuration();
+    const pos = activeTime();
     if (!Number.isFinite(dur) || dur <= 0 || !Number.isFinite(pos) || pos < 0) return;
     try {
       navigator.mediaSession.setPositionState({
         duration: dur,
-        playbackRate: audio.playbackRate || 1,
+        playbackRate: 1,
         position: Math.min(pos, dur),
       });
     } catch {
@@ -151,7 +248,8 @@ export function createPlayer(app) {
       return;
     }
     titleEl.textContent = song.title;
-    artistEl.textContent = song.artist;
+    artistEl.textContent = isYouTubeSong(song) ? `${song.artist} · YouTube` : song.artist;
+    ytTitleEl.textContent = `${song.title} — ${song.artist}`;
     const cover = artworkUrl(song);
     coverWrap.replaceChildren(safeImg(cover, song.title));
     if ("mediaSession" in navigator && typeof MediaMetadata !== "undefined") {
@@ -173,6 +271,170 @@ export function createPlayer(app) {
     return `${fmt(cur)} / ${fmt(dur)}`;
   }
 
+  function trackHeardTime(cur, dur) {
+    const delta = cur - state.lastTime;
+    state.lastTime = cur;
+    if (delta > 0 && delta < 2.5) state.heard += delta;
+    const song = currentSong();
+    if (app.me && !state.counted && song && dur > 0 && state.heard >= Math.min(30, dur / 2)) {
+      state.counted = true;
+      post(`history/${song.id}`).catch(() => {});
+    }
+  }
+
+  function handleTrackEnded() {
+    savePlaybackPos(true);
+    if (state.sleepMode === "end") {
+      state.sleepMode = "";
+      updateIcons();
+      return;
+    }
+    if (state.mode === "one") playAt(state.at);
+    else if (state.mode !== "single") step(1);
+  }
+
+  function stopYtTick() {
+    clearInterval(state.ytTick);
+    state.ytTick = null;
+  }
+
+  function startYtTick() {
+    stopYtTick();
+    state.ytTick = setInterval(() => {
+      if (!isYouTubeSong() || !state.ytReady || !state.ytPlayer) {
+        stopYtTick();
+        return;
+      }
+      const cur = activeTime();
+      const dur = activeDuration();
+      if (!state.seeking && dur > 0) {
+        seekEl.value = String(Math.min(100, (cur / dur) * 100));
+      }
+      timeEl.textContent = formatTimePair(cur, dur);
+      savePlaybackPos(false);
+      updateMediaPosition();
+      trackHeardTime(cur, dur);
+    }, 500);
+  }
+
+  function applyVolumeToYt() {
+    if (!state.ytReady || !state.ytPlayer) return;
+    try {
+      state.ytPlayer.setVolume(Math.round(state.volume * 100));
+      if (state.muted || state.volume === 0) state.ytPlayer.mute();
+      else state.ytPlayer.unMute();
+    } catch {
+      // ignore
+    }
+  }
+
+  function stopYouTube(hideStage = true) {
+    stopYtTick();
+    state.ytPlaying = false;
+    state.ytPendingAutoplay = false;
+    if (state.ytReady && state.ytPlayer?.pauseVideo) {
+      try {
+        state.ytPlayer.pauseVideo();
+      } catch {
+        // ignore
+      }
+    }
+    if (hideStage) ytStage.hidden = true;
+  }
+
+  async function ensureYouTubeAndLoad(videoId, { autoplay = true, startAt = 0 } = {}) {
+    ytStage.hidden = false;
+    state.ytPendingId = videoId;
+    state.ytPendingStart = Math.max(0, Math.floor(startAt));
+    state.ytPendingAutoplay = autoplay;
+
+    if (state.ytReady && state.ytPlayer) {
+      applyVolumeToYt();
+      try {
+        if (autoplay) {
+          state.ytPlayer.loadVideoById({ videoId, startSeconds: state.ytPendingStart });
+        } else {
+          state.ytPlayer.cueVideoById({ videoId, startSeconds: state.ytPendingStart });
+        }
+      } catch {
+        toast("Không thể tải video YouTube này.", "error");
+      }
+      return;
+    }
+
+    try {
+      const YT = await loadYouTubeApi();
+      if (state.ytPlayer) return;
+      state.ytPlayer = new YT.Player("yt-player-mount", {
+        videoId,
+        width: "100%",
+        height: "100%",
+        playerVars: {
+          playsinline: 1,
+          rel: 0,
+          modestbranding: 1,
+          controls: 1,
+          autoplay: autoplay ? 1 : 0,
+          start: state.ytPendingStart,
+          origin: location.origin,
+        },
+        events: {
+          onReady: () => {
+            state.ytReady = true;
+            applyVolumeToYt();
+            const targetId = state.ytPendingId;
+            if (targetId && targetId !== videoId) {
+              if (state.ytPendingAutoplay) {
+                state.ytPlayer.loadVideoById({ videoId: targetId, startSeconds: state.ytPendingStart });
+              } else {
+                state.ytPlayer.cueVideoById({ videoId: targetId, startSeconds: state.ytPendingStart });
+              }
+            } else if (state.ytPendingAutoplay) {
+              try {
+                state.ytPlayer.playVideo();
+              } catch {
+                // ignore
+              }
+            }
+          },
+          onStateChange: (ev) => {
+            if (!isYouTubeSong()) return;
+            const st = ev.data;
+            if (st === YT.PlayerState.PLAYING) {
+              state.ytPlaying = true;
+              startYtTick();
+              updateIcons();
+              if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
+            } else if (st === YT.PlayerState.PAUSED) {
+              state.ytPlaying = false;
+              stopYtTick();
+              savePlaybackPos(true);
+              updateIcons();
+              if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
+            } else if (st === YT.PlayerState.ENDED) {
+              state.ytPlaying = false;
+              stopYtTick();
+              handleTrackEnded();
+            }
+          },
+          onError: (ev) => {
+            state.ytPlaying = false;
+            stopYtTick();
+            updateIcons();
+            const code = ev?.data;
+            const msg =
+              code === 101 || code === 150
+                ? "Video này đã tắt chế độ phát nhúng từ chủ sở hữu. Vui lòng chuyển sang bài tiếp theo."
+                : "Không tải được video YouTube này. Bạn có thể chuyển sang bài tiếp theo.";
+            toast(msg, "error");
+          },
+        },
+      });
+    } catch {
+      toast("Không tải được trình phát YouTube. Vui lòng kiểm tra kết nối mạng.", "error");
+    }
+  }
+
   function playAt(index, { autoplay = true, startAt = 0 } = {}) {
     const song = state.queue[index];
     if (!song) return;
@@ -181,6 +443,18 @@ export function createPlayer(app) {
     state.lastTime = 0;
     state.counted = false;
     state.pendingRestorePos = Math.max(0, Number(startAt) || 0);
+
+    if (isYouTubeSong(song)) {
+      audio.pause();
+      audio.removeAttribute("src");
+      updateMeta();
+      updateIcons();
+      notify();
+      ensureYouTubeAndLoad(song.youtube_id, { autoplay, startAt: state.pendingRestorePos });
+      return;
+    }
+
+    stopYouTube(true);
     audio.src = `/api/audio/${song.id}`;
     audio.load();
     if (autoplay) {
@@ -202,9 +476,19 @@ export function createPlayer(app) {
   }
 
   function togglePlay() {
-    if (!currentSong()) {
+    const song = currentSong();
+    if (!song) {
       if (state.queue.length) playAt(0);
       else toast("Chưa có bài hát trong hàng đợi");
+      return;
+    }
+    if (isYouTubeSong(song)) {
+      if (ytStage.hidden || !state.ytReady || !state.ytPlayer) {
+        ensureYouTubeAndLoad(song.youtube_id, { autoplay: true, startAt: state.pendingRestorePos || activeTime() });
+        return;
+      }
+      if (state.ytPlaying) state.ytPlayer.pauseVideo();
+      else state.ytPlayer.playVideo();
       return;
     }
     if (!audio.getAttribute("src") || audio.error) {
@@ -281,6 +565,7 @@ export function createPlayer(app) {
       if (state.queue.length === 0) {
         audio.pause();
         audio.removeAttribute("src");
+        stopYouTube(true);
         state.at = -1;
         state.pendingRestorePos = 0;
         savePlaybackPos(true);
@@ -291,6 +576,7 @@ export function createPlayer(app) {
       }
     }
     updateMeta();
+    updateIcons();
     notify();
   }
 
@@ -315,6 +601,7 @@ export function createPlayer(app) {
         state.sleepEndsAt = Date.now() + mins * 60000;
         state.sleepTimer = setTimeout(() => {
           audio.pause();
+          stopYouTube(false);
           state.sleepMode = "";
           state.sleepEndsAt = 0;
           updateIcons();
@@ -395,6 +682,7 @@ export function createPlayer(app) {
               state.pendingRestorePos = 0;
               audio.pause();
               audio.removeAttribute("src");
+              stopYouTube(true);
               savePlaybackPos(true);
               updateMeta();
               updateIcons();
@@ -416,7 +704,7 @@ export function createPlayer(app) {
                 "div",
                 { class: "track-main" },
                 h("button", { class: "track-title-btn", type: "button", onClick: () => { playAt(i); render(); }, text: s.title }),
-                h("div", { class: "track-meta", text: `${s.artist} · ${formatDuration(s.duration)}` })
+                h("div", { class: "track-meta", text: `${s.artist}${isYouTubeSong(s) ? " · YouTube" : ""}${s.duration > 0 ? ` · ${formatDuration(s.duration)}` : ""}` })
               ),
               h(
                 "div",
@@ -502,7 +790,7 @@ export function createPlayer(app) {
     });
   }
 
-  // Audio events
+  // Native <audio> events
   audio.addEventListener("loadedmetadata", () => {
     const dur = audio.duration || 0;
     if (state.pendingRestorePos > 0 && dur > 0) {
@@ -522,7 +810,7 @@ export function createPlayer(app) {
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
   });
   audio.addEventListener("error", () => {
-    if (currentSong()) {
+    if (currentSong() && !isYouTubeSong()) {
       updateIcons();
       artistEl.textContent = navigator.onLine
         ? "Bài hát hiện không khả dụng hoặc lỗi tải tệp"
@@ -536,6 +824,7 @@ export function createPlayer(app) {
     }
   });
   audio.addEventListener("timeupdate", () => {
+    if (isYouTubeSong()) return;
     const dur = audio.duration || 0;
     const cur = audio.currentTime || 0;
     if (!state.seeking && dur > 0) {
@@ -544,33 +833,26 @@ export function createPlayer(app) {
     timeEl.textContent = formatTimePair(cur, dur);
     savePlaybackPos(false);
     updateMediaPosition();
-
-    const delta = cur - state.lastTime;
-    state.lastTime = cur;
-    if (delta > 0 && delta < 2) state.heard += delta;
-    const song = currentSong();
-    if (app.me && !state.counted && song && dur > 0 && state.heard >= Math.min(30, dur / 2)) {
-      state.counted = true;
-      post(`history/${song.id}`).catch(() => {});
-    }
+    trackHeardTime(cur, dur);
   });
   audio.addEventListener("ended", () => {
-    savePlaybackPos(true);
-    if (state.sleepMode === "end") {
-      state.sleepMode = "";
-      updateIcons();
-      return;
-    }
-    if (state.mode === "one") playAt(state.at);
-    else if (state.mode !== "single") step(1);
+    if (!isYouTubeSong()) handleTrackEnded();
   });
 
   window.addEventListener("beforeunload", () => savePlaybackPos(true));
 
   seekEl.addEventListener("input", () => {
     state.seeking = true;
-    const dur = audio.duration || 0;
-    if (dur > 0) audio.currentTime = (Number(seekEl.value) / 100) * dur;
+    const dur = activeDuration();
+    if (dur > 0) {
+      const target = (Number(seekEl.value) / 100) * dur;
+      if (isYouTubeSong() && state.ytReady && state.ytPlayer?.seekTo) {
+        state.ytPlayer.seekTo(target, true);
+      } else {
+        audio.currentTime = target;
+      }
+      timeEl.textContent = formatTimePair(target, dur);
+    }
   });
   seekEl.addEventListener("change", () => {
     state.seeking = false;
@@ -580,8 +862,11 @@ export function createPlayer(app) {
 
   volEl.addEventListener("input", () => {
     const v = Number(volEl.value);
+    state.volume = v;
+    state.muted = v === 0;
     audio.volume = v;
-    audio.muted = v === 0;
+    audio.muted = state.muted;
+    applyVolumeToYt();
     localStorage.setItem("mh_vol", String(v));
     updateIcons();
   });
@@ -598,7 +883,9 @@ export function createPlayer(app) {
     toast(`Chế độ phát: ${MODE_LABEL[state.mode]}`);
   };
   btnMute.onclick = () => {
-    audio.muted = !audio.muted;
+    state.muted = !state.muted;
+    audio.muted = state.muted;
+    applyVolumeToYt();
     updateIcons();
   };
   btnSleep.onclick = openSleepSheet;
@@ -606,15 +893,18 @@ export function createPlayer(app) {
 
   if ("mediaSession" in navigator) {
     const handlers = [
-      ["play", () => audio.play().catch(() => {})],
-      ["pause", () => audio.pause()],
+      ["play", () => togglePlay()],
+      ["pause", () => { if (isPlayingNow()) togglePlay(); }],
       ["previoustrack", () => step(-1)],
       ["nexttrack", () => step(1)],
       [
         "seekto",
         (details) => {
-          if (details?.seekTime != null && Number.isFinite(audio.duration)) {
-            audio.currentTime = Math.max(0, Math.min(details.seekTime, audio.duration));
+          const dur = activeDuration();
+          if (details?.seekTime != null && Number.isFinite(dur) && dur > 0) {
+            const target = Math.max(0, Math.min(details.seekTime, dur));
+            if (isYouTubeSong() && state.ytReady && state.ytPlayer?.seekTo) state.ytPlayer.seekTo(target, true);
+            else audio.currentTime = target;
             updateMediaPosition();
           }
         },
@@ -622,15 +912,19 @@ export function createPlayer(app) {
       [
         "seekbackward",
         (details) => {
-          audio.currentTime = Math.max(0, (audio.currentTime || 0) - (details?.seekOffset || 10));
+          const target = Math.max(0, activeTime() - (details?.seekOffset || 10));
+          if (isYouTubeSong() && state.ytReady && state.ytPlayer?.seekTo) state.ytPlayer.seekTo(target, true);
+          else audio.currentTime = target;
           updateMediaPosition();
         },
       ],
       [
         "seekforward",
         (details) => {
-          const dur = Number.isFinite(audio.duration) ? audio.duration : Infinity;
-          audio.currentTime = Math.min(dur, (audio.currentTime || 0) + (details?.seekOffset || 10));
+          const dur = activeDuration() || Infinity;
+          const target = Math.min(dur, activeTime() + (details?.seekOffset || 10));
+          if (isYouTubeSong() && state.ytReady && state.ytPlayer?.seekTo) state.ytPlayer.seekTo(target, true);
+          else audio.currentTime = target;
           updateMediaPosition();
         },
       ],

@@ -33,11 +33,18 @@ export async function viewSongs({ body, actionSlot, app }) {
 
   const openSongForm = (song = null) => {
     const isEdit = Boolean(song);
-    const fileIn = h("input", { class: "input", type: "file", accept: ".mp3,.ogg,.flac,.wav,audio/*", required: !isEdit });
+    const modeSel = h(
+      "select",
+      { class: "select", disabled: isEdit },
+      h("option", { value: "audio", selected: (song?.source_type || "audio") === "audio", text: "Tệp âm thanh tải lên (MP3/OGG/FLAC/WAV)" }),
+      h("option", { value: "youtube", selected: song?.source_type === "youtube", text: "Nhúng YouTube chính thức" })
+    );
+    const ytIn = h("input", { class: "input", type: "text", value: song?.youtube_id || song?.source_url || "", placeholder: "https://www.youtube.com/watch?v=... hoặc mã 11 ký tự" });
+    const fileIn = h("input", { class: "input", type: "file", accept: ".mp3,.ogg,.flac,.wav,audio/*" });
     const coverIn = h("input", { class: "input", type: "file", accept: "image/jpeg,image/png,image/webp,image/gif" });
     const titleIn = h("input", { class: "input", type: "text", required: true, value: song?.title || "" });
     const artistIn = h("input", { class: "input", type: "text", required: true, value: song?.artist || "" });
-    const genreIn = h("input", { class: "input", type: "text", list: "admin-genre-list", value: song?.genre || "", placeholder: "Acoustic, Instrumental, Ambient..." });
+    const genreIn = h("input", { class: "input", type: "text", list: "admin-genre-list", value: song?.genre || "", placeholder: "Nhạc Tết, Nhạc trẻ, Ballad, Acoustic..." });
     const genreList = h("datalist", { id: "admin-genre-list" }, ...genres.map((g) => h("option", { value: g.name })));
     const durIn = h("input", { class: "input", type: "number", min: "0", value: String(song?.duration || 0) });
     const albumSel = h(
@@ -53,11 +60,33 @@ export async function viewSongs({ body, actionSlot, app }) {
       ...sources.map((s) => h("option", { value: String(s.id), selected: Number(song?.source_id) === s.id, text: s.name }))
     );
     const sourceUrlIn = h("input", { class: "input", type: "url", required: true, placeholder: "https://...", value: song?.source_url || "" });
-    const licIn = h("input", { class: "input", type: "text", required: true, placeholder: "CC BY 4.0", value: song?.license || "" });
+    const licIn = h("input", { class: "input", type: "text", required: true, placeholder: "CC BY 4.0 / YouTube Embed (Chính thức)", value: song?.license || "" });
     const licUrlIn = h("input", { class: "input", type: "url", required: true, placeholder: "https://creativecommons.org/...", value: song?.license_url || "" });
-    const attrIn = h("input", { class: "input", type: "text", required: true, placeholder: "Tác giả / chủ sở hữu quyền", value: song?.attribution || "" });
-    const aiIn = h("input", { class: "input", type: "text", required: true, placeholder: "Ví dụ: Thu âm trực tiếp, không dùng AI tạo nhạc", value: song?.ai_declaration || "" });
-    const descIn = h("textarea", { class: "textarea", placeholder: "Ghi chú thêm về bản thu, bối cảnh sáng tác..." }, song?.description || "");
+    const attrIn = h("input", { class: "input", type: "text", required: true, placeholder: "Tác giả / Kênh chính thức", value: song?.attribution || "" });
+    const aiIn = h("input", { class: "input", type: "text", required: true, placeholder: "Ví dụ: Thu âm trực tiếp / MV chính thức, không dùng AI", value: song?.ai_declaration || "" });
+    const descIn = h("textarea", { class: "textarea", placeholder: "Ghi chú thêm về bài hát, MV..." }, song?.description || "");
+
+    const fileRow = h("div", { class: "field full" }, reqLabel(`Tệp âm thanh (MP3/OGG/FLAC/WAV, tối đa ${app.config.max_upload_mb || 15} MB)`), fileIn);
+    const ytRow = h("div", { class: "field full" }, reqLabel("Liên kết hoặc mã video YouTube chính thức"), ytIn);
+
+    const syncMode = () => {
+      const isYt = modeSel.value === "youtube";
+      fileRow.hidden = isEdit || isYt;
+      fileIn.required = !isEdit && !isYt;
+      ytRow.hidden = !isYt;
+      ytIn.required = isYt;
+      if (isYt && !isEdit) {
+        if (!licIn.value) licIn.value = "YouTube Embed (Chính thức)";
+        if (!licUrlIn.value) licUrlIn.value = "https://www.youtube.com/t/terms";
+        if (!aiIn.value) aiIn.value = "Phát nhúng MV chính thức từ kênh nghệ sĩ/đơn vị phát hành trên YouTube.";
+      }
+    };
+    modeSel.addEventListener("change", syncMode);
+    ytIn.addEventListener("input", () => {
+      const val = ytIn.value.trim();
+      if (val.startsWith("https://") && !sourceUrlIn.value) sourceUrlIn.value = val;
+    });
+    syncMode();
 
     sourceSel.addEventListener("change", () => {
       const found = sources.find((x) => String(x.id) === sourceSel.value);
@@ -95,7 +124,9 @@ export async function viewSongs({ body, actionSlot, app }) {
           submitBtn.disabled = true;
           try {
             const fd = new FormData();
-            if (!isEdit && fileIn.files?.[0]) fd.append("file", fileIn.files[0]);
+            fd.append("source_type", modeSel.value);
+            if (modeSel.value === "youtube") fd.append("youtube_id", ytIn.value.trim());
+            if (!isEdit && modeSel.value === "audio" && fileIn.files?.[0]) fd.append("file", fileIn.files[0]);
             if (coverIn.files?.[0]) fd.append("cover", coverIn.files[0]);
             fd.append("title", titleIn.value.trim());
             fd.append("artist", artistIn.value.trim());
@@ -115,7 +146,7 @@ export async function viewSongs({ body, actionSlot, app }) {
               toast("Đã cập nhật thông tin bài hát", "ok");
             } else {
               await post("admin/songs", fd);
-              toast("Đã tải lên bài hát. Bài đang chờ kiểm duyệt để xuất bản.", "ok");
+              toast(modeSel.value === "youtube" ? "Đã thêm video YouTube chờ kiểm duyệt." : "Đã tải lên bài hát. Bài đang chờ kiểm duyệt để xuất bản.", "ok");
             }
             closeModal();
             load();
@@ -126,9 +157,9 @@ export async function viewSongs({ body, actionSlot, app }) {
           }
         },
       },
-      !isEdit
-        ? h("div", { class: "field full" }, reqLabel(`Tệp âm thanh (MP3/OGG/FLAC/WAV, tối đa ${app.config.max_upload_mb || 15} MB)`), fileIn)
-        : null,
+      !isEdit ? h("div", { class: "field full" }, h("label", { text: "Nguồn phát" }), modeSel) : null,
+      fileRow,
+      ytRow,
       h("div", { class: "field" }, reqLabel("Tên bài hát"), titleIn),
       h("div", { class: "field" }, reqLabel("Nghệ sĩ"), artistIn),
       h("div", { class: "field" }, h("label", { text: "Thể loại" }), genreIn, genreList),
@@ -145,7 +176,7 @@ export async function viewSongs({ body, actionSlot, app }) {
       h("div", { class: "form-actions full" }, h("button", { class: "btn", type: "button", onClick: requestCloseModal, text: "Hủy" }), submitBtn)
     );
 
-    openModal(isEdit ? `Chỉnh sửa: ${song.title}` : "Tải nhạc lên hệ thống", form, { wide: true });
+    openModal(isEdit ? `Chỉnh sửa: ${song.title}` : "Thêm bài hát / Nhúng YouTube", form, { wide: true });
   };
 
   actionSlot.replaceChildren(

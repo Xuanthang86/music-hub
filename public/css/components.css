@@ -1166,6 +1166,87 @@
   background: #14532d;
 }
 
+/* Inline Official YouTube Player Stage */
+.yt-stage {
+  position: fixed;
+  right: 16px;
+  bottom: calc(var(--player-h) + 12px + env(safe-area-inset-bottom));
+  z-index: 320;
+  width: 340px;
+  max-width: calc(100vw - 24px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+
+.yt-stage.is-mini {
+  width: 240px;
+}
+
+.yt-stage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--chrome-bg);
+  border-bottom: 1px solid var(--chrome-line);
+}
+
+.yt-stage-title {
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--chrome-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.yt-stage-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.yt-stage-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+  padding: 2px 8px;
+  border: 1px solid var(--chrome-line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.yt-stage-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.yt-stage-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+}
+
+.yt-stage-frame iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
 /* Responsive Component Adjustments */
 @media (max-width: 1024px) {
   .card-grid {
@@ -1227,6 +1308,13 @@
   }
   .tabs.tabs-even {
     max-width: 100%;
+  }
+  .yt-stage {
+    right: 12px;
+    width: min(304px, calc(100vw - 24px));
+  }
+  .yt-stage.is-mini {
+    width: 224px;
   }
 }
 

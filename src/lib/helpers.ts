@@ -1,7 +1,7 @@
 export const MAX_TOTAL_BYTES = 9e9; // chừa biên dưới 10 GB miễn phí của R2
 export const MAX_IMAGE_BYTES = 3e6; // 3 MB cho ảnh bìa / avatar
 export const SONG_COLS =
-  "s.id,s.title,s.artist,s.genre,s.license,s.license_url,s.attribution,s.source_url,s.artist_id,s.album_id,s.source_id,s.duration,s.description,s.cover_key,s.play_count,s.created_at,a.title AS album_title,a.cover_key AS album_cover_key,a.cover_url AS album_cover_url";
+  "s.id,s.title,s.artist,s.genre,s.license,s.license_url,s.attribution,s.source_url,s.artist_id,s.album_id,s.source_id,s.duration,s.description,s.cover_key,s.play_count,s.created_at,s.source_type,s.youtube_id,a.title AS album_title,a.cover_key AS album_cover_key,a.cover_url AS album_cover_url";
 
 export const json = (d: unknown, status = 200, h: HeadersInit = {}) =>
   Response.json(d, { status, headers: h });
@@ -38,6 +38,29 @@ export const safeExternalUrl = (u: string): string => {
   const v = String(u ?? "").trim();
   if (!v) return "";
   return isHttpsUrl(v) ? v.slice(0, 500) : "";
+};
+
+export const extractYouTubeId = (input: string): string => {
+  const v = String(input ?? "").trim();
+  if (!v) return "";
+  if (/^[a-zA-Z0-9_-]{11}$/.test(v)) return v;
+  try {
+    const u = new URL(v);
+    const host = u.hostname.replace(/^www\./, "").toLowerCase();
+    if (host === "youtu.be") {
+      const id = u.pathname.replace(/^\/+/, "").split("/")[0];
+      return /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : "";
+    }
+    if (host === "youtube.com" || host === "m.youtube.com" || host === "music.youtube.com" || host === "youtube-nocookie.com") {
+      const vParam = u.searchParams.get("v");
+      if (vParam && /^[a-zA-Z0-9_-]{11}$/.test(vParam)) return vParam;
+      const m = u.pathname.match(/^\/(?:embed|shorts|live)\/([a-zA-Z0-9_-]{11})(?:\/|$)/);
+      if (m) return m[1];
+    }
+  } catch {
+    return "";
+  }
+  return "";
 };
 
 export const timingSafeEqual = (a: string, b: string): boolean => {

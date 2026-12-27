@@ -3,6 +3,7 @@ import {
   detectAudioMime,
   ensureArtistId,
   ensureGenre,
+  extractYouTubeId,
   fail,
   fold,
   getAllSettings,
@@ -170,7 +171,7 @@ export async function handleAdminRoutes(
     return json({ items: rows.results, total: total ?? 0, page, limit });
   }
 
-  // SONGS CREATE (UPLOAD)
+  // SONGS CREATE (UPLOAD OR YOUTUBE EMBED)
   if (sub === "songs" && method === "POST") {
     const maxMb = Math.max(1, Math.min(15, Number(await getSetting(db, "max_upload_mb", "15")) || 15));
     const maxFile = maxMb * 1e6;
@@ -178,17 +179,35 @@ export async function handleAdminRoutes(
       return fail(`Tệp vượt quá giới hạn ${maxMb} MB`, 413);
     }
 
-    const f = await req.formData();
-    const file = f.get("file") as unknown as File | null;
-    const coverFile = f.get("cover") as unknown as File | null;
+    const ct = req.headers.get("Content-Type") || "";
+    let file: File | null = null;
+    let coverFile: File | null = null;
+    const fields: Record<string, string> = {};
+    if (ct.includes("multipart/form-data")) {
+      const f = await req.formData();
+      for (const [k, v] of f.entries()) {
+        if (k === "file" && typeof v !== "string") file = v as unknown as File;
+        else if (k === "cover" && typeof v !== "string") coverFile = v as unknown as File;
+        else if (typeof v === "string") fields[k] = v.trim();
+      }
+    } else {
+      const b = await parseJsonBody<Record<string, unknown>>(req);
+      if (!b) return fail("Dữ liệu không hợp lệ");
+      for (const [k, v] of Object.entries(b)) fields[k] = String(v ?? "").trim();
+    }
 
-    const getStr = (k: string, max = 500) => String(f.get(k) ?? "").trim().slice(0, max);
+    const getStr = (k: string, max = 500) => (fields[k] ?? "").slice(0, max);
+    const sourceType = getStr("source_type", 20) === "youtube" ? "youtube" : "audio";
+    const youtubeId = sourceType === "youtube" ? extractYouTubeId(getStr("youtube_id", 300) || getStr("source_url", 500)) : "";
     const title = getStr("title", 200);
     const artist = getStr("artist", 120);
     const genre = getStr("genre", 80);
-    const sourceUrl = getStr("source_url", 500);
-    const license = getStr("license", 160);
-    const licenseUrl = getStr("license_url", 500);
+    const sourceUrl =
+      getStr("source_url", 500) || (youtubeId ? `https://www.youtube.com/watch?v=${youtubeId}` : "");
+    const license =
+      getStr("license", 160) || (sourceType === "youtube" ? "YouTube Embed (Chính thức)" : "");
+    const licenseUrl =
+      getStr("license_url", 500) || (sourceType === "youtube" ? "https://www.youtube.com/t/terms" : "");
     const attribution = getStr("attribution", 500);
     const aiDeclaration = getStr("ai_declaration", 500);
     const description = getStr("description", 1000);
@@ -196,9 +215,6 @@ export async function handleAdminRoutes(
     const albumId = Number(getStr("album_id", 12)) || null;
     const sourceId = Number(getStr("source_id", 12)) || null;
 
-    if (!file || !file.size || file.size > maxFile) {
-      return fail(`Vui lòng chọn tệp âm thanh hợp lệ (tối đa ${maxMb} MB)`);
-    }
     if (!title || !artist || !sourceUrl || !license || !licenseUrl || !attribution || !aiDeclaration) {
       return fail("Vui lòng điền đầy đủ các trường thông tin bắt buộc");
     }
@@ -206,21 +222,12 @@ export async function handleAdminRoutes(
       return fail("URL nguồn và URL giấy phép phải bắt đầu bằng https://");
     }
 
-    const buf = await file.arrayBuffer();
-    const mime = detectAudioMime(buf);
-    if (!mime) return fail("Chỉ hỗ trợ tệp âm thanh MP3, OGG, FLAC hoặc WAV");
-
-    const used = (await db.prepare("SELECT COALESCE(SUM(size),0) AS n FROM songs").first<number>("n")) ?? 0;
-    if (used + file.size > MAX_TOTAL_BYTES) {
-      return fail("Đã chạm ngưỡng dung lượng an toàn dưới mức miễn phí R2 (9 GB)", 507);
-    }
-
-    const sum = hex(await crypto.subtle.digest("SHA-256", buf));
-    if (await db.prepare("SELECT 1 FROM songs WHERE checksum=?").bind(sum).first()) {
-      return fail("Tệp âm thanh này đã tồn tại trong thư viện (trùng mã kiểm tra SHA-256)", 409);
-    }
-
+    let r2Key = "";
+    let checksum = "";
+    let mime = "";
+    let size = 0;
     let coverKey = "";
+
     if (coverFile && coverFile.size > 0) {
       try {
         const saved = await saveImageToR2(env, coverFile);
@@ -230,15 +237,45 @@ export async function handleAdminRoutes(
       }
     }
 
-    await env.R2.put(sum, buf);
+    if (sourceType === "youtube") {
+      if (!youtubeId) {
+        return fail("Vui lòng nhập liên kết YouTube hoặc mã video (11 ký tự) hợp lệ");
+      }
+      r2Key = `yt_${youtubeId}`;
+      checksum = `yt_${youtubeId}`;
+      mime = "video/youtube";
+      size = 0;
+      if (await db.prepare("SELECT 1 FROM songs WHERE checksum=?").bind(checksum).first()) {
+        return fail("Video YouTube này đã tồn tại trong thư viện", 409);
+      }
+    } else {
+      if (!file || !file.size || file.size > maxFile) {
+        return fail(`Vui lòng chọn tệp âm thanh hợp lệ (tối đa ${maxMb} MB)`);
+      }
+      const buf = await file.arrayBuffer();
+      mime = detectAudioMime(buf);
+      if (!mime) return fail("Chỉ hỗ trợ tệp âm thanh MP3, OGG, FLAC hoặc WAV");
+      const used = (await db.prepare("SELECT COALESCE(SUM(size),0) AS n FROM songs").first<number>("n")) ?? 0;
+      if (used + file.size > MAX_TOTAL_BYTES) {
+        return fail("Đã chạm ngưỡng dung lượng an toàn dưới mức miễn phí R2 (9 GB)", 507);
+      }
+      checksum = hex(await crypto.subtle.digest("SHA-256", buf));
+      if (await db.prepare("SELECT 1 FROM songs WHERE checksum=?").bind(checksum).first()) {
+        return fail("Tệp âm thanh này đã tồn tại trong thư viện (trùng mã kiểm tra SHA-256)", 409);
+      }
+      r2Key = checksum;
+      size = file.size;
+      await env.R2.put(r2Key, buf);
+    }
+
     const artistId = await ensureArtistId(db, artist);
     if (genre) await ensureGenre(db, genre);
 
     const search = fold(`${title} ${artist} ${genre} ${description}`);
     const r = await db
       .prepare(
-        `INSERT INTO songs(title,artist,genre,source_url,license,license_url,attribution,ai_declaration,search,r2_key,checksum,mime,size,artist_id,album_id,source_id,duration,description,cover_key)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+        `INSERT INTO songs(title,artist,genre,source_url,license,license_url,attribution,ai_declaration,search,r2_key,checksum,mime,size,artist_id,album_id,source_id,duration,description,cover_key,source_type,youtube_id)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
       )
       .bind(
         title,
@@ -250,20 +287,29 @@ export async function handleAdminRoutes(
         attribution,
         aiDeclaration,
         search,
-        sum,
-        sum,
+        r2Key,
+        checksum,
         mime,
-        file.size,
+        size,
         artistId,
         albumId,
         sourceId,
         duration,
         description,
-        coverKey
+        coverKey,
+        sourceType,
+        youtubeId
       )
       .run();
 
-    await logAudit(db, me, "song.upload", "song", r.meta.last_row_id, `Tải lên bài hát: ${title} — ${artist}`);
+    await logAudit(
+      db,
+      me,
+      sourceType === "youtube" ? "song.add_youtube" : "song.upload",
+      "song",
+      r.meta.last_row_id,
+      `${sourceType === "youtube" ? "Thêm nhúng YouTube" : "Tải lên bài hát"}: ${title} — ${artist}`
+    );
     return json({ ok: true, id: r.meta.last_row_id }, 201);
   }
 
@@ -272,9 +318,9 @@ export async function handleAdminRoutes(
   if (songMatch && (method === "PATCH" || method === "DELETE")) {
     const id = Number(songMatch[1]);
     const existing = await db
-      .prepare("SELECT id,title,r2_key,cover_key FROM songs WHERE id=?")
+      .prepare("SELECT id,title,r2_key,cover_key,source_type,youtube_id FROM songs WHERE id=?")
       .bind(id)
-      .first<{ id: number; title: string; r2_key: string; cover_key: string }>();
+      .first<{ id: number; title: string; r2_key: string; cover_key: string; source_type?: string; youtube_id?: string }>();
     if (!existing) return fail("Không tìm thấy bài hát", 404);
 
     if (method === "DELETE") {
@@ -282,7 +328,9 @@ export async function handleAdminRoutes(
       await db.prepare("DELETE FROM listening_history WHERE song_id=?").bind(id).run();
       await db.prepare("DELETE FROM playlist_items WHERE song_id=?").bind(id).run();
       await db.prepare("DELETE FROM songs WHERE id=?").bind(id).run();
-      await env.R2.delete(existing.r2_key).catch(() => {});
+      if (existing.source_type !== "youtube" && existing.r2_key && !existing.r2_key.startsWith("yt_")) {
+        await env.R2.delete(existing.r2_key).catch(() => {});
+      }
       await logAudit(db, me, "song.delete", "song", id, `Xóa bài hát: ${existing.title}`);
       return json({ ok: true });
     }
@@ -337,10 +385,15 @@ export async function handleAdminRoutes(
     if (genre) await ensureGenre(db, genre);
     const search = fold(`${title} ${artist} ${genre} ${description}`);
 
+    const youtubeId =
+      existing.source_type === "youtube"
+        ? extractYouTubeId(fields.youtube_id ?? "") || existing.youtube_id || ""
+        : existing.youtube_id || "";
+
     await db
       .prepare(
         `UPDATE songs SET title=?,artist=?,genre=?,source_url=?,license=?,license_url=?,attribution=?,ai_declaration=?,
-          search=?,artist_id=?,album_id=?,source_id=?,duration=?,description=?,cover_key=?,updated_at=CURRENT_TIMESTAMP
+          search=?,artist_id=?,album_id=?,source_id=?,duration=?,description=?,cover_key=?,youtube_id=?,updated_at=CURRENT_TIMESTAMP
          WHERE id=?`
       )
       .bind(
@@ -359,6 +412,7 @@ export async function handleAdminRoutes(
         duration,
         description,
         coverKey,
+        youtubeId,
         id
       )
       .run();

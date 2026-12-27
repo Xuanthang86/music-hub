@@ -39,7 +39,8 @@ export function renderTrackRow(song, list, index, app, opts = {}) {
 
   const metaParts = [song.artist];
   if (song.genre) metaParts.push(song.genre);
-  if (song.license) metaParts.push(song.license);
+  if (song.source_type === "youtube") metaParts.push("YouTube");
+  else if (song.license) metaParts.push(song.license);
   if (song.duration > 0) metaParts.push(formatDuration(song.duration));
   if (opts.extraMeta) metaParts.push(opts.extraMeta);
 

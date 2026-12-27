@@ -140,7 +140,11 @@ export function artworkUrl(item, fallback = "/assets/artwork-acoustic.jpg") {
   if (item.album_cover_key) return `/api/media/${item.album_cover_key}`;
   if (item.avatar_key) return `/api/media/${item.avatar_key}`;
   const ext = safeUrl(item.cover_url || item.album_cover_url || item.avatar_url || "");
-  return ext || fallback;
+  if (ext) return ext;
+  if (item.source_type === "youtube" && /^[a-zA-Z0-9_-]{11}$/.test(item.youtube_id || "")) {
+    return `https://i.ytimg.com/vi/${item.youtube_id}/hqdefault.jpg`;
+  }
+  return fallback;
 }
 
 export function safeImg(src, alt, fallback = "/assets/artwork-acoustic.jpg") {
