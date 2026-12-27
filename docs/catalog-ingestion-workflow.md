@@ -74,3 +74,33 @@ Không tự động chuyển từ `discovered`/`pending_review` sang `approved`.
 - Feed lỗi không làm Worker lỗi toàn bộ hoặc làm mất dữ liệu cũ.
 - Video không còn nhúng được có thể được phát hiện và đưa về trạng thái cần xử lý.
 - Không phát sinh dịch vụ trả phí hoặc kho lưu trữ media mới.
+
+
+## 8. Mở rộng nhập kho toàn bộ video công khai của kênh
+
+Khi có `YOUTUBE_API_KEY`, bộ đồng bộ dùng YouTube Data API để đọc uploads playlist của từng kênh và phân trang ngược về kho video công khai. Mỗi chu kỳ xử lý tối đa 3 trang × 50 video/kênh (tối đa 150 metadata ứng viên); token trang được lưu trong D1 để tiếp tục ở chu kỳ sau. Khi hết trang, con trỏ quay về đầu để tiếp tục cập nhật video mới. Không gọi `search.list`, không tải media.
+
+YouTube Data API có hạn mức mặc định 10.000 quota units/ngày cho nhóm phương thức thông thường; `channels.list` và `playlistItems.list` có chi phí 1 unit/lần gọi theo tài liệu Google. Hạn mức có thể thay đổi và phải theo dõi trong Google Cloud Console. Không bật dịch vụ thanh toán hoặc dịch vụ trả phí chỉ để chạy tính năng này.
+
+### Cấu hình khóa API (tùy chọn nhưng cần để quét kho lưu trữ cũ)
+
+1. Tạo Google Cloud project và bật **YouTube Data API v3**.
+2. Tạo API key, giới hạn API key chỉ được dùng với YouTube Data API v3.
+3. Trong Cloudflare Dashboard, mở Worker `music-hub` → Settings → Variables and Secrets.
+4. Thêm secret tên `YOUTUBE_API_KEY` và dán khóa; không ghi khóa vào GitHub, mã nguồn hoặc giao diện Admin.
+5. Deploy Worker mới. Không cần thay đổi D1 hoặc nhập khóa vào website.
+
+Nếu không cấu hình khóa API, hệ thống chỉ dùng YouTube Atom feed công khai (thường chỉ trả về các video mới gần đây), không thể backfill toàn bộ kho cũ của kênh.
+
+### Kênh khởi tạo
+
+- Sơn Tùng M-TP Official Artist Channel.
+- HIEUTHUHAI Official Artist Channel.
+- Phương Mỹ Chi Official Artist Channel.
+- Trúc Nhân Official Artist Channel.
+
+Các kênh khởi tạo là điểm bắt đầu, không phải toàn bộ hệ sinh thái. Có thể thêm kênh nghệ sĩ/hãng phát hành khác tại Admin → Cập nhật kho nhạc, sau khi kiểm tra đúng Channel ID và nguồn sở hữu. Nội dung của kênh có thể gồm vlog, hậu trường hoặc nội dung không phải ca khúc; quản trị viên phải lọc trước khi nhập.
+
+## 9. Nội dung mẫu được yêu cầu
+
+Bài **Thành Đô — GUrbane** được đưa vào danh sách ứng viên từ video do ZuongZero Entertainment phát hành: https://www.youtube.com/watch?v=GyZQVegGqD0. Ứng viên ở trạng thái chờ duyệt, không tự động công khai. Bản remix TikTok hoặc bản re-upload chỉ được nhập khi có nguồn đăng tải/ủy quyền phù hợp.
