@@ -1,5 +1,5 @@
 import { get, patch, post } from "../../api.js";
-import { emptyState, formatDate, h, toast } from "../../ui.js";
+import { confirmDialog, emptyState, formatDate, h, toast } from "../../ui.js";
 
 export async function viewIngestion({ body, actionSlot }) {
   const [sourcesData, feedsData] = await Promise.all([
@@ -104,16 +104,18 @@ export async function viewIngestion({ body, actionSlot }) {
       h("table", { class: "data-table" },
         h("thead", null, h("tr", null,
           h("th", { text: "Bài hát phát hiện" }), h("th", { text: "Nguồn / ngày đăng" }),
-          h("th", { text: "Danh mục" }), h("th", { text: "Thao tác" })
+          h("th", { text: "Danh mục / nhúng" }), h("th", { text: "Thao tác" })
         )),
         h("tbody", null, ...items.map((item) => h("tr", null,
           h("td", null, h("div", { class: "table-primary", text: item.title }), h("div", { class: "table-sub", text: item.artist || item.channel_name })),
           h("td", null, h("a", { href: item.source_url, target: "_blank", rel: "noopener noreferrer", text: item.channel_name }), h("div", { class: "table-sub", text: item.external_published_at ? formatDate(item.external_published_at) : "Ngày đăng không rõ" })),
-          h("td", { text: item.genre }),
+          h("td", null, h("div", { class: "table-primary", text: item.genre }), h("div", { class: "table-sub", text: item.embed_status === "verified" ? "Đã xác minh cho phép nhúng" : "Chưa xác minh — cần kiểm tra thủ công" })),
           h("td", null, h("div", { class: "table-actions" },
             h("button", { class: "btn btn-sm btn-primary", type: "button", onClick: async () => {
+              const manualEmbedCheck = item.embed_status !== "verified";
+              if (manualEmbedCheck && !(await confirmDialog("Xác nhận khả năng nhúng", "Mở video nguồn và kiểm tra video cho phép nhúng. Bạn xác nhận đã kiểm tra và video có thể phát bằng trình nhúng chính thức?", "Tôi đã xác minh", false))) return;
               try {
-                await post(`admin/ingestion/candidates/${item.id}`, { action: "import" });
+                await post(`admin/ingestion/candidates/${item.id}`, { action: "import", confirm_embed: manualEmbedCheck });
                 toast("Đã nhập vào hàng chờ kiểm duyệt bản quyền", "ok");
                 await reload();
               } catch (err) { toast(err.message, "error"); }
