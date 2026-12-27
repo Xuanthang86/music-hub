@@ -4,6 +4,7 @@
   "compatibility_date": "2026-12-27",
   "workers_dev": true,
   "preview_urls": false,
+  "triggers": { "crons": ["0 23,5,11,17 * * *"] },
   "assets": {
     "directory": "public",
     "not_found_handling": "single-page-application",
